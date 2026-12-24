@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <!-- Empty data URI: suppresses the browser's automatic /favicon.ico request (zero payload, not an asset). -->
+  <link rel="icon" href="data:," />
+  <title>PulseProtocol · 脉冲协议</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #05080b; overflow: hidden; color: #cfe4ff; }
+    body { font-family: ui-monospace, "Cascadia Mono", Consolas, "Microsoft YaHei", monospace; }
+    [hidden] { display: none !important; }
+    #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; background: #05080b; }
+
+    /* Boot progress overlay (hidden the moment window.__ready flips on frame 2) */
+    #boot { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+            background: radial-gradient(ellipse at center, #0b1620 0%, #05080b 72%); }
+    #boot.hidden { display: none; }
+    #boot .inner { width: min(440px, 82vw); text-align: center; }
+    #boot .title { font-size: 22px; letter-spacing: 0.42em; color: #35e0ff; margin-bottom: 6px; text-indent: 0.42em; }
+    #boot .sub { font-size: 11px; letter-spacing: 0.24em; color: #5c7486; margin-bottom: 20px; }
+    #boot .bar { height: 3px; background: #12222c; margin-bottom: 10px; overflow: hidden; }
+    #boot-fill { display: block; height: 100%; width: 0%; background: #35e0ff; transition: width 0.12s linear; }
+    #boot-stage { font-size: 11px; color: #7d98ab; letter-spacing: 0.12em; min-height: 1.4em; }
+    #boot.fatal .title { color: #ff5a4a; }
+    #boot.fatal #boot-stage { color: #ff8a7a; }
+
+    /* #bench overlay */
+    #bench-overlay { position: fixed; left: 12px; top: 12px; z-index: 30; margin: 0; padding: 10px 12px;
+                     background: rgba(4, 10, 14, 0.84); border: 1px solid #1d3a48; color: #bfe9f5;
+                     font-size: 12px; line-height: 1.55; white-space: pre; pointer-events: none; }
+
+    /* ?show=<mod> stub badge */
+    #show-badge { position: fixed; right: 12px; top: 12px; z-index: 30; padding: 6px 10px;
+                  background: rgba(4, 10, 14, 0.84); border: 1px solid #7a4a1d; color: #ffb45e; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <div id="boot">
+    <div class="inner">
+      <div class="title">PULSE PROTOCOL</div>
+      <div class="sub">潮门七号脉冲中继站 · TIDEGATE-7</div>
+      <div class="bar"><i id="boot-fill"></i></div>
+      <div id="boot-stage">初始化…</div>
+    </div>
+  </div>
+
+  <pre id="bench-overlay" hidden></pre>
+  <div id="show-badge" hidden></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
