@@ -1,7 +1,11 @@
 // ui (hud) — Phase 7: unified cold-cyan / amber industrial line-grid interface across title, in-game HUD, pause menu,
-// radio subtitles, death overlay and debrief. Pure DOM + CSS (system fonts only, zero external assets).
-// Reads public state snapshots (game.hud, player/weapon getters, input.state) and reacts to Event Bus feedback
-// (player:hitEnemy hitmarkers, player:hit damage flash & direction, radio:line subtitles). Never mutates gameplay.
+// radio subtitles, death overlay and debrief. Phase 12: touch layout (floating stick, FIRE hold+drag, ADS tap-toggle,
+// action buttons, rotate-to-landscape overlay, fullscreen entry) driven by the resolved touch mode (?touch / coarse / UA).
+// Pure DOM + CSS (system fonts only, zero external assets). Reads public state snapshots (game.hud, player/weapon
+// getters, input.state) and reacts to Event Bus feedback (player:hitEnemy hitmarkers, player:hit damage flash &
+// direction, radio:line subtitles). Never mutates gameplay.
+
+import { createFullscreen } from '../core/fullscreen.js';
 
 export const implemented = true;
 export const phase = 7;
@@ -10,6 +14,7 @@ const CSS = `
 #ui-root { position: fixed; inset: 0; z-index: 10; pointer-events: none; user-select: none; -webkit-user-select: none;
   font-family: ui-monospace, "Cascadia Mono", Consolas, "Microsoft YaHei", monospace; color: #cfe8f5; }
 #ui-root * { box-sizing: border-box; }
+#ui-root button { -webkit-tap-highlight-color: transparent; }
 #ui-root .panel { background: rgba(5, 12, 18, 0.74); border: 1px solid rgba(53, 224, 255, 0.28); }
 #ui-root .clip { clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
 #ui-root .k { color: #6f93a8; font-size: 10px; letter-spacing: 0.22em; }
@@ -149,6 +154,8 @@ const CSS = `
 #ui-root button.ui-btn.ghost:hover { background: rgba(255, 180, 94, 0.18); }
 #title .keys { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 11px; color: #7fa3b7; letter-spacing: 0.1em; }
 #title .keys b { color: #cfe8f5; font-weight: 600; }
+#title .touch-keys { display: none; }
+#title .touch-keys b { color: #cfe8f5; font-weight: 600; }
 #title .foot { position: absolute; left: 6vw; bottom: 20px; font-size: 10px; letter-spacing: 0.26em; color: #567486; }
 #title .corner { position: absolute; right: 26px; top: 22px; text-align: right; font-size: 10px; letter-spacing: 0.26em; color: #6f93a8; line-height: 1.8; }
 #title .corner b { color: #ffb45e; font-weight: 600; }
@@ -170,6 +177,7 @@ const CSS = `
 #pause .sval { min-width: 52px; text-align: right; font-size: 12px; color: #ffb45e; letter-spacing: 0.08em; }
 #pause .row { display: flex; gap: 12px; margin-top: 20px; align-items: center; flex-wrap: wrap; }
 #pause .hint { margin-top: 14px; font-size: 10px; letter-spacing: 0.14em; color: #6f93a8; line-height: 1.7; }
+#pause .touch-hint { display: none; }
 
 /* ————— Debrief ————— */
 #debrief { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: auto; background: rgba(2, 7, 11, 0.66); }
@@ -193,19 +201,111 @@ const CSS = `
 #debrief .row { display: flex; gap: 14px; align-items: center; margin-top: 18px; }
 #debrief .tail { margin-left: auto; font-size: 10px; letter-spacing: 0.22em; color: #6f93a8; }
 
-/* ————— Touch controls ————— */
-#touch { position: absolute; inset: 0; pointer-events: none; }
-#touch .tbtn { pointer-events: auto; position: absolute; border-radius: 50%; border: 1px solid rgba(53, 224, 255, 0.5); background: rgba(6, 16, 24, 0.55);
-  color: #dff6ff; font-size: 11px; letter-spacing: 0.1em; display: flex; align-items: center; justify-content: center; touch-action: none; }
-#touch .tbtn:active, #touch .tbtn.on { background: rgba(53, 224, 255, 0.32); }
-#touch .fire { right: 26px; bottom: 86px; width: 74px; height: 74px; border-color: rgba(255, 110, 90, 0.7); }
-#touch .ads { right: 112px; bottom: 104px; width: 56px; height: 56px; }
-#touch .reload { right: 108px; bottom: 28px; width: 48px; height: 48px; }
-#touch .jump { right: 28px; bottom: 172px; width: 48px; height: 48px; }
-#touch .interact { left: 190px; bottom: 40px; width: 56px; height: 56px; border-color: rgba(255, 180, 94, 0.7); }
-#touch .crouch { left: 118px; bottom: 104px; width: 46px; height: 46px; }
-#touch .stick { position: absolute; left: 34px; bottom: 34px; width: 112px; height: 112px; border-radius: 50%; border: 1px dashed rgba(53, 224, 255, 0.32); }
-#touch .stick::after { content: "移动"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; color: rgba(143, 178, 198, 0.7); letter-spacing: 0.2em; }
+/* ————— Touch controls (Phase 12) ————— */
+#touch { position: absolute; inset: 0; pointer-events: none; --sb: clamp(80px, 30vmin, 128px); --fire: clamp(66px, 21vmin, 104px); --ads: clamp(48px, 15vmin, 74px);
+  --jmp: clamp(46px, 14vmin, 68px); --rel: clamp(44px, 13vmin, 62px); --mel: clamp(46px, 14vmin, 68px); --cro: clamp(44px, 13vmin, 62px); --pal: clamp(42px, 11vmin, 52px);
+  --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: env(safe-area-inset-top, 0px); --sbm: env(safe-area-inset-bottom, 0px); }
+#touch .tbtn { pointer-events: auto; position: absolute; border-radius: 50%; border: 1px solid rgba(53, 224, 255, 0.5); background: rgba(6, 16, 24, 0.4);
+  color: #dff6ff; display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: none; -webkit-tap-highlight-color: transparent;
+  font-size: 10px; letter-spacing: 0.06em; line-height: 1.1; text-align: center; box-shadow: inset 0 0 18px rgba(53, 224, 255, 0.08); }
+#touch .tbtn b { font-weight: 700; font-size: 12px; pointer-events: none; }
+#touch .tbtn small { margin-top: 1px; font-weight: 400; font-size: 8px; color: #8fb2c6; letter-spacing: 0.04em; pointer-events: none; }
+#touch .tbtn.on { background: rgba(53, 224, 255, 0.34); border-color: #7fecff; box-shadow: 0 0 14px rgba(53, 224, 255, 0.5); }
+#touch .tbtn.fire { right: calc(14px + var(--sr)); bottom: calc(16px + var(--sbm)); width: var(--fire); height: var(--fire); border-color: rgba(255, 110, 90, 0.75); background: rgba(40, 12, 10, 0.42); }
+#touch .tbtn.fire b { font-size: 14px; letter-spacing: 0.12em; }
+#touch .tbtn.fire.on { background: rgba(255, 100, 76, 0.42); border-color: #ff8a72; box-shadow: 0 0 18px rgba(255, 90, 60, 0.55); }
+#touch .tbtn.jump { right: calc(14px + var(--fire) + 10px + var(--sr)); bottom: calc(16px + var(--sbm)); width: var(--jmp); height: var(--jmp); }
+#touch .tbtn.ads { right: calc(14px + var(--fire) + var(--jmp) + 18px + var(--sr)); bottom: calc(14px + var(--sbm)); width: var(--ads); height: var(--ads); border-color: rgba(255, 180, 94, 0.65); }
+#touch .tbtn.ads.on { background: rgba(255, 180, 94, 0.42); border-color: #ffd7a6; box-shadow: 0 0 16px rgba(255, 180, 94, 0.6); color: #ffffff; }
+#touch .tbtn.ads.on small { color: #fff3e0; }
+#touch .tbtn.reload { right: calc(14px + var(--sr)); bottom: calc(16px + var(--fire) + 8px + var(--sbm)); width: var(--rel); height: var(--rel); }
+#touch .tbtn.melee { right: calc(14px + var(--fire) + 10px + var(--sr)); bottom: calc(16px + var(--jmp) + 8px + var(--sbm)); width: var(--mel); height: var(--mel); border-color: rgba(255, 180, 94, 0.5); }
+#touch .tbtn.crouch { left: calc(16px + var(--sb) + 10px + var(--sl)); bottom: calc(18px + var(--sbm)); width: var(--cro); height: var(--cro); }
+#touch .tbtn.crouch.on { background: rgba(53, 224, 255, 0.34); border-color: #7fecff; }
+#touch .tbtn.interact { left: calc(18px + var(--sl)); bottom: calc(14px + var(--sb) + 10px + var(--sbm)); width: var(--mel); height: var(--mel); border-color: rgba(255, 180, 94, 0.7); opacity: 0.72; }
+#touch .tbtn.interact.hot { opacity: 1; border-color: #ffd7a6; box-shadow: 0 0 16px rgba(255, 180, 94, 0.45); }
+#touch .tbtn.interact.on { background: rgba(255, 180, 94, 0.38); border-color: #ffd7a6; opacity: 1; }
+#touch .tbtn.pause { right: calc(12px + var(--sr)); top: calc(10px + var(--st)); width: var(--pal); height: var(--pal); border-radius: 8px; border-color: rgba(53, 224, 255, 0.4); }
+#touch .stick { position: absolute; left: calc(18px + var(--sl)); bottom: calc(14px + var(--sbm)); width: var(--sb); height: var(--sb); border-radius: 50%; border: 1px dashed rgba(53, 224, 255, 0.34);
+  background: radial-gradient(circle, rgba(53, 224, 255, 0.08) 0%, rgba(53, 224, 255, 0.02) 70%); }
+#touch .stick.live { border-style: solid; border-color: rgba(53, 224, 255, 0.7); background: radial-gradient(circle, rgba(53, 224, 255, 0.16) 0%, rgba(53, 224, 255, 0.04) 70%); bottom: auto; }
+#touch .stick .knob { position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; margin: -21% 0 0 -21%; border-radius: 50%; background: rgba(53, 224, 255, 0.34); border: 1px solid rgba(127, 236, 255, 0.85); box-shadow: 0 0 12px rgba(53, 224, 255, 0.45); pointer-events: none; }
+#touch .stick.live .knob { background: rgba(53, 224, 255, 0.55); }
+#touch .stick .slab { position: absolute; left: 0; right: 0; bottom: 9%; text-align: center; font-size: 8px; letter-spacing: 0.3em; color: rgba(143, 178, 198, 0.75); pointer-events: none; }
+
+/* rotate to landscape overlay (portrait + touch only) */
+#rotate-hint { position: absolute; inset: 0; z-index: 40; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, #0b1620 0%, #05080b 75%); text-align: center; }
+#rotate-hint .phone { width: 54px; height: 92px; border: 2px solid #35e0ff; border-radius: 10px; margin-bottom: 24px; position: relative; animation: rot-hint 1.9s ease-in-out infinite; }
+#rotate-hint .phone::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 16px; height: 2px; margin-left: -8px; background: #35e0ff; border-radius: 1px; }
+@keyframes rot-hint { 0%, 18% { transform: rotate(0deg); } 55%, 100% { transform: rotate(-90deg); } }
+#rotate-hint .rt1 { font-size: 18px; letter-spacing: 0.3em; text-indent: 0.3em; color: #e8f6ff; }
+#rotate-hint .rt2 { margin-top: 8px; font-size: 10px; letter-spacing: 0.24em; color: #6f93a8; }
+#tdbg { position: absolute; left: 50%; top: calc(4px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); z-index: 45; padding: 3px 9px;
+  font-size: 10px; line-height: 1.45; color: #ffe2b0; background: rgba(8, 14, 20, 0.84); border: 1px solid rgba(255, 180, 94, 0.45);
+  white-space: pre; pointer-events: none; text-align: center; }
+
+/* ————— Touch-mode layout: compact HUD & menus, gated by #ui-root.touch-ui ————— */
+#ui-root.touch-ui #hud-frame { inset: 5px; }
+#ui-root.touch-ui #hud-tl { left: calc(10px + env(safe-area-inset-left, 0px)); top: calc(8px + env(safe-area-inset-top, 0px)); padding: 4px 8px 5px; font-size: 10px; line-height: 1.45; min-width: 0; }
+#ui-root.touch-ui #hud-tl .tl { gap: 10px; }
+#ui-root.touch-ui #hud-tl .tl span:first-child { font-size: 8px; letter-spacing: 0.14em; line-height: 15px; }
+#ui-root.touch-ui #hud-obj { top: calc(6px + env(safe-area-inset-top, 0px)); min-width: 0; max-width: 42vw; padding: 4px 12px 5px; }
+#ui-root.touch-ui #hud-obj .row1 { font-size: 8px; letter-spacing: 0.22em; }
+#ui-root.touch-ui #hud-obj .row2 { font-size: 11px; margin-top: 1px; }
+#ui-root.touch-ui #hud-obj .row2 .dist { font-size: 10px; margin-left: 8px; }
+#ui-root.touch-ui #hud-obj .row3 { font-size: 8px; letter-spacing: 0.14em; margin-top: 1px; min-height: 10px; }
+#ui-root.touch-ui #hud-hp { left: calc(10px + env(safe-area-inset-left, 0px)); top: calc(68px + env(safe-area-inset-top, 0px)); bottom: auto; width: 150px; padding: 4px 8px 5px; }
+#ui-root.touch-ui #hud-hp .hp-num { font-size: 18px; }
+#ui-root.touch-ui #hud-hp .hp-bar { height: 5px; margin-top: 3px; }
+#ui-root.touch-ui #hud-hp .hp-hint { font-size: 8px; letter-spacing: 0.08em; }
+#ui-root.touch-ui #hud-hp .k { font-size: 8px; letter-spacing: 0.12em; }
+#ui-root.touch-ui #hud-ammo { right: calc(10px + env(safe-area-inset-right, 0px)); top: calc(58px + env(safe-area-inset-top, 0px)); bottom: auto; min-width: 0; width: 156px; padding: 4px 10px 5px; }
+#ui-root.touch-ui #hud-ammo .am-mag { font-size: 22px; }
+#ui-root.touch-ui #hud-ammo .am-res { font-size: 11px; margin-left: 4px; }
+#ui-root.touch-ui #hud-ammo .am-sub { margin-top: 2px; font-size: 8px; letter-spacing: 0.08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ui-root.touch-ui #hud-ammo .am-bar { margin-top: 3px; height: 2px; }
+#ui-root.touch-ui #hud-radio { left: 50%; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); max-width: 40vw; padding: 4px 10px 5px; }
+#ui-root.touch-ui #hud-radio .spk { font-size: 8px; letter-spacing: 0.22em; }
+#ui-root.touch-ui #hud-radio .txt { font-size: 11px; margin-top: 1px; line-height: 1.35; }
+#ui-root.touch-ui #hud-prompt { bottom: calc(112px + env(safe-area-inset-bottom, 0px)); padding: 5px 12px 5px 8px; gap: 8px; }
+#ui-root.touch-ui #hud-prompt .ring { width: 28px; height: 28px; }
+#ui-root.touch-ui #hud-prompt .ring::after { inset: 3px; font-size: 12px; }
+#ui-root.touch-ui #hud-prompt .ptxt { font-size: 12px; letter-spacing: 0.06em; }
+#ui-root.touch-ui #hud-prompt .psub { font-size: 8px; letter-spacing: 0.1em; }
+#ui-root.touch-ui #hud-hint { display: none !important; }
+#ui-root.touch-ui #hud-intro .cap .c1 { font-size: 9px; }
+#ui-root.touch-ui #hud-intro .cap .c2 { font-size: 11px; }
+#ui-root.touch-ui #hud-intro .skip { font-size: 9px; right: 14px; }
+#ui-root.touch-ui #title .grid { background-size: 36px 36px; }
+#ui-root.touch-ui #title .wrap { left: 5vw; width: min(560px, 68vw); }
+#ui-root.touch-ui #title .eyebrow { font-size: 9px; letter-spacing: 0.3em; }
+#ui-root.touch-ui #title h1 { margin-top: 4px; font-size: clamp(22px, 4.4vw, 44px); }
+#ui-root.touch-ui #title .h1cn { margin-top: 2px; font-size: clamp(12px, 1.8vw, 20px); letter-spacing: 0.4em; }
+#ui-root.touch-ui #title .rule { margin: 8px 0; }
+#ui-root.touch-ui #title .brief { font-size: 11px; line-height: 1.55; max-width: 460px; }
+#ui-root.touch-ui #title .btns { margin-top: 12px; gap: 10px; }
+#ui-root.touch-ui #title .keys { display: none; }
+#ui-root.touch-ui #title .touch-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 9px; color: #7fa3b7; letter-spacing: 0.05em; }
+#ui-root.touch-ui #title .foot { left: 5vw; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); font-size: 8px; letter-spacing: 0.18em; }
+#ui-root.touch-ui #title .corner { right: calc(12px + env(safe-area-inset-right, 0px)); top: calc(10px + env(safe-area-inset-top, 0px)); font-size: 8px; letter-spacing: 0.18em; line-height: 1.6; }
+#ui-root.touch-ui button.ui-btn { min-height: 42px; padding: 10px 20px; }
+#ui-root.touch-ui #pause .box { width: min(600px, 94vw); padding: 12px 16px 14px; }
+#ui-root.touch-ui #pause .ph { padding-bottom: 6px; }
+#ui-root.touch-ui #pause .ph .t1 { font-size: 15px; letter-spacing: 0.26em; }
+#ui-root.touch-ui #pause .sec { margin-top: 10px; }
+#ui-root.touch-ui #pause .sec .lab { margin-bottom: 4px; font-size: 9px; }
+#ui-root.touch-ui #pause .qbtn { min-height: 36px; padding: 8px 12px; font-size: 11px; }
+#ui-root.touch-ui #pause .row { margin-top: 12px; gap: 8px; }
+#ui-root.touch-ui #pause .hint { display: none; }
+#ui-root.touch-ui #pause .touch-hint { display: block; margin-top: 8px; font-size: 9px; letter-spacing: 0.08em; color: #6f93a8; line-height: 1.6; }
+#ui-root.touch-ui #debrief .box { width: min(620px, 94vw); padding: 12px 16px 14px; }
+#ui-root.touch-ui #debrief .grade { margin-top: 8px; gap: 12px; }
+#ui-root.touch-ui #debrief .gletter { width: 54px; height: 54px; font-size: 30px; }
+#ui-root.touch-ui #debrief .stats { margin-top: 8px; gap: 5px; }
+#ui-root.touch-ui #debrief .stat { padding: 4px 8px; }
+#ui-root.touch-ui #debrief .stat .sv { font-size: 15px; margin-top: 1px; }
+#ui-root.touch-ui #debrief .row { margin-top: 10px; }
 `;
 
 function fmtTime(s) {
@@ -216,6 +316,7 @@ function fmtTime(s) {
 
 export function create(G) {
   const doc = document;
+  if (!G.fullscreen) createFullscreen(G);
   if (!doc.getElementById('ui-style')) {
     const st = doc.createElement('style'); st.id = 'ui-style'; st.textContent = CSS;
     doc.head.appendChild(st);
@@ -274,10 +375,12 @@ export function create(G) {
         <div class="btns">
           <button class="ui-btn primary" id="btn-connect">接 入 ▸</button>
           <button class="ui-btn ghost" id="btn-endless">无尽防守</button>
+          <button class="ui-btn" id="btn-fs-title">全屏</button>
         </div>
         <div class="keys"><span><b>WASD</b> 移动</span><span><b>鼠标</b> 视角 / 开火 / 瞄准</span><span><b>E</b> 按住交互</span><span><b>R</b> 换弹</span><span><b>F</b> 枪托近战</span><span><b>Esc / P</b> 暂停</span></div>
+        <div class="touch-keys"><span><b>左半屏</b> 拖动移动 · 推满冲刺</span><span><b>右半屏</b> 滑动转向</span><span><b>FIRE</b> 按住连射 · 拖动跟枪</span><span><b>ADS</b> 点按开镜</span><span><b>Ⅱ</b> 暂停</span></div>
       </div>
-      <div class="foot">ZERO EXTERNAL ASSETS · PROCEDURAL GEOMETRY / PBR / AUDIO · v1.0</div>
+      <div class="foot">ZERO EXTERNAL ASSETS · PROCEDURAL GEOMETRY / PBR / AUDIO · v1.1</div>
     </div>
     <div id="pause" hidden>
       <div class="box panel clip">
@@ -286,10 +389,11 @@ export function create(G) {
           <div class="qrow" id="pause-q">
             <button class="qbtn" data-q="low">低 LOW</button><button class="qbtn" data-q="medium">中 MEDIUM</button><button class="qbtn" data-q="high">高 HIGH</button><button class="qbtn" data-q="ultra">极致 ULTRA</button>
           </div></div>
-        <div class="sec"><div class="lab">鼠标灵敏度 · SENSITIVITY</div>
+        <div class="sec"><div class="lab">视角灵敏度 · SENSITIVITY</div>
           <div class="srow"><input type="range" id="pause-sens" min="40" max="200" step="5" value="100"><span class="sval" id="pause-sens-val">100%</span></div></div>
-        <div class="row"><button class="ui-btn primary" id="btn-resume">继续行动</button><button class="ui-btn" id="btn-pause-restart">重新接入</button></div>
+        <div class="row"><button class="ui-btn primary" id="btn-resume">继续行动</button><button class="ui-btn" id="btn-pause-restart">重新接入</button><button class="ui-btn" id="btn-fs-pause">全屏</button></div>
         <div class="hint">Esc / P 继续 · 点击画面可重新锁定鼠标 · 若浏览器拒绝 Pointer Lock，可按住左键拖拽转向、右键拖拽瞄准</div>
+        <div class="touch-hint">左半屏拖动移动（推满向前冲刺）· 右半屏滑动转向 · 按住 FIRE 连射，按住时拖动手指可跟枪瞄准 · 点按 ADS 切换开镜（再次点按 / 换弹 / 近战 / 推满冲刺自动退出）· E 按住交互 · 点右上角 Ⅱ 暂停</div>
       </div>
     </div>
     <div id="debrief" hidden>
@@ -301,14 +405,22 @@ export function create(G) {
       </div>
     </div>
     <div id="touch" hidden>
-      <div class="stick"></div>
-      <div class="tbtn fire" data-k="fire">FIRE</div>
-      <div class="tbtn ads" data-k="ads">ADS</div>
-      <div class="tbtn reload" data-k="reload">R</div>
-      <div class="tbtn jump" data-k="jump">跳</div>
-      <div class="tbtn interact" data-k="interact">E</div>
-      <div class="tbtn crouch" data-k="crouch">蹲</div>
-    </div>`;
+      <div class="stick" id="t-stick"><i class="knob" id="t-knob"></i><span class="slab">MOVE</span></div>
+      <div class="tbtn crouch" data-k="crouch"><b>蹲</b><small>CROUCH</small></div>
+      <div class="tbtn interact" data-k="interact"><b>E</b><small>交互</small></div>
+      <div class="tbtn ads" data-k="ads"><b>ADS</b><small>开镜</small></div>
+      <div class="tbtn melee" data-k="melee"><b>近战</b><small>MELEE</small></div>
+      <div class="tbtn reload" data-k="reload"><b>R</b><small>换弹</small></div>
+      <div class="tbtn jump" data-k="jump"><b>跳</b><small>JUMP</small></div>
+      <div class="tbtn fire" data-k="fire"><b>FIRE</b><small>连射·拖动跟枪</small></div>
+      <div class="tbtn pause" data-k="pause"><b>Ⅱ</b></div>
+    </div>
+    <div id="rotate-hint" hidden>
+      <div class="phone"></div>
+      <div class="rt1">请横屏游玩</div>
+      <div class="rt2">ROTATE TO LANDSCAPE · PULSE PROTOCOL</div>
+    </div>
+    <div id="tdbg" hidden></div>`;
   doc.body.appendChild(root);
   const $ = (id) => root.querySelector('#' + id);
   const el = {
@@ -322,14 +434,18 @@ export function create(G) {
     radio: $('hud-radio'), radioSpk: $('radio-spk'), radioTxt: $('radio-txt'),
     hint: $('hud-hint'), intro: $('hud-intro'), introProg: $('intro-prog'),
     dead: $('hud-dead'), deadCause: $('dead-cause'), deadCd: $('dead-cd'),
-    title: $('title'), pause: $('pause'), debrief: $('debrief'), touch: $('touch'),
+    title: $('title'), pause: $('pause'), debrief: $('debrief'), touch: $('touch'), rotate: $('rotate-hint'), tdbg: $('tdbg'),
     btnConnect: $('btn-connect'), btnEndless: $('btn-endless'), btnResume: $('btn-resume'), btnRestart: $('btn-restart'), btnPauseRestart: $('btn-pause-restart'),
+    fsTitle: $('btn-fs-title'), fsPause: $('btn-fs-pause'),
+    stick: $('t-stick'), knob: $('t-knob'),
     pauseQ: $('pause-q'), sens: $('pause-sens'), sensVal: $('pause-sens-val'),
     dbTitle: $('db-title'), dbSub: $('db-sub'), dbGrade: $('db-grade'), dbLine1: $('db-line1'), dbLine2: $('db-line2'), dbStats: $('db-stats'), dbTail: $('db-tail'),
   };
   const arcs = [...el.dmgDir.querySelectorAll('.arc')];
   const qBtns = [...el.pauseQ.querySelectorAll('.qbtn')];
   const touchBtns = [...el.touch.querySelectorAll('.tbtn')];
+  const touchBtn = {};
+  for (const b of touchBtns) touchBtn[b.dataset.k] = b;
 
   // ——— runtime UI state ———
   let hitT = 99, hitCrit = false, hitKill = false;
@@ -338,8 +454,8 @@ export function create(G) {
   let dmgDirs = []; // {ang, t}
   const radioQueue = [];
   let radioCur = null, radioT = 0, radioShownLen = 0;
-  let touchOn = false;
-  try { touchOn = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches); } catch (err) { /* noop */ }
+  let touchOn = !!(G.quality && G.quality.touch);
+  if (!touchOn) { try { touchOn = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches); } catch (err) { /* noop */ } }
   let lastDbKey = '';
   const txtCache = new Map();
   const setText = (node, key, v) => { if (txtCache.get(key) !== v) { txtCache.set(key, v); node.textContent = v; } };
@@ -354,19 +470,28 @@ export function create(G) {
   }
   const GM = () => G.modules.game;
   const INP = () => G.modules.input;
-  bindBtn(el.btnConnect, 'connect', () => {
+  // Phase 12: on touch devices the connect tap doubles as the user gesture for fullscreen (landscape lock is best-effort)
+  function enterPlay(kind) {
     const gm = GM(); if (!gm) return;
-    gm.startCampaign();
-    try { if (INP() && INP().requestLock) INP().requestLock(); } catch (err) { /* noop */ }
-  });
-  bindBtn(el.btnEndless, 'endless', () => {
-    const gm = GM(); if (!gm) return;
-    gm.startEndless();
-    try { if (INP() && INP().requestLock) INP().requestLock(); } catch (err) { /* noop */ }
-  });
+    if (kind === 'endless') gm.startEndless(); else gm.startCampaign();
+    if (touchOn) {
+      const f = G.fullscreen;
+      if (f && f.supported && !f.active && !f.autoRejected) {
+        f.autoTried = true;
+        try { const p = f.enter({ auto: true }); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (err) { /* noop */ }
+      }
+    } else {
+      try { if (INP() && INP().requestLock) INP().requestLock(); } catch (err) { /* noop */ }
+    }
+  }
+  bindBtn(el.btnConnect, 'connect', () => enterPlay('campaign'));
+  bindBtn(el.btnEndless, 'endless', () => enterPlay('endless'));
   bindBtn(el.btnResume, 'resume', () => { const i = INP(); if (i && i.setPaused) i.setPaused(false); });
   bindBtn(el.btnRestart, 'restart', () => { const gm = GM(); if (gm) gm.restart(); });
   bindBtn(el.btnPauseRestart, 'pause_restart', () => { const i = INP(); if (i && i.setPaused) i.setPaused(false); const gm = GM(); if (gm) gm.restart(); });
+  const fsToggle = () => { const f = G.fullscreen; if (!f) return; try { const p = f.toggle(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (err) { /* noop */ } };
+  bindBtn(el.fsTitle, 'fullscreen', fsToggle);
+  bindBtn(el.fsPause, 'fullscreen', fsToggle);
   for (const b of qBtns) {
     const q = b.dataset.q;
     b.addEventListener('click', (e) => {
@@ -384,36 +509,93 @@ export function create(G) {
       const i = INP(); if (i && i.setSensitivity) i.setSensitivity(v / 100);
     });
   }
-  // touch buttons → input virtual keys / touch flags
+  // ——— touch buttons (Phase 12 / 12b): Touch Events only — every input goes through the input-module touch API ———
+  // Touch Events keep implicit capture: a finger that started on a button keeps delivering touchmove to that button
+  // after sliding off it, which is what makes "hold FIRE + drag to track" work on every mobile browser.
+  let fireTouch = -1, fireLastX = 0, fireLastY = 0;
+  const noDef = (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); };
+  function releaseTouchHold() { fireTouch = -1; }
+  function changedPts(e) {
+    const out = [];
+    const ct = e.changedTouches || [];
+    for (let i = 0; i < ct.length; i++) {
+      const t = ct[i];
+      out.push({ id: t.identifier, x: t.clientX || t.pageX || 0, y: t.clientY || t.pageY || 0 });
+    }
+    return out;
+  }
   for (const b of touchBtns) {
     const k = b.dataset.k;
+    const active = new Set();       // touch identifiers currently resting on this button (one finger per button)
     const down = (e) => {
-      e.preventDefault(); e.stopPropagation();
+      noDef(e);
       const i = INP(); if (!i) return;
-      b.classList.add('on');
-      if (k === 'fire') i.state.touchFire = true;
-      else if (k === 'ads') i.state.touchAds = true;
-      else if (k === 'reload') i.setVirtual('KeyR', true);
-      else if (k === 'jump') i.setVirtual('Space', true);
-      else if (k === 'interact') i.setVirtual('KeyE', true);
-      else if (k === 'crouch') i.setVirtual('KeyC', true);
+      for (const t of changedPts(e)) {
+        if (active.size > 0) continue;              // ignore extra fingers on the same button
+        active.add(t.id);
+        if (k === 'fire') {
+          if (!i.pressFire) continue;
+          fireTouch = t.id; fireLastX = t.x; fireLastY = t.y;
+          i.pressFire(t.id);
+        } else if (k === 'ads') {
+          if (i.toggleAds) i.toggleAds();
+        } else if (k === 'reload' || k === 'melee' || k === 'jump') {
+          if (!i.tap) continue;
+          const code = k === 'reload' ? 'KeyR' : k === 'melee' ? 'KeyF' : 'Space';
+          if (k === 'reload' || k === 'melee') { if (i.adsOff) i.adsOff(); i.tap(code); }
+          else { i.tap(code); b.classList.add('on'); }
+        } else if (k === 'crouch') {
+          if (!i.setVirtual) continue;
+          const next = !(i.state && i.state.crouch);
+          i.setVirtual('KeyC', next);
+        } else if (k === 'interact') {
+          if (i.setVirtual) i.setVirtual('KeyE', true);
+        } else if (k === 'pause') {
+          if (i.setPaused) i.setPaused(true, 'manual');
+        }
+      }
+    };
+    const move = (e) => {
+      if (k !== 'fire' || fireTouch < 0) return;
+      const i = INP(); if (!i || !i.dragFire) return;
+      const ct = e.changedTouches || [];
+      for (let j = 0; j < ct.length; j++) {
+        const t = ct[j];
+        if (t.identifier !== fireTouch) continue;
+        if (e.cancelable) e.preventDefault();
+        const x = t.clientX || t.pageX || 0, y = t.clientY || t.pageY || 0;
+        const dx = x - fireLastX, dy = y - fireLastY;
+        fireLastX = x; fireLastY = y;
+        if (dx || dy) i.dragFire(t.identifier, dx, dy);
+      }
     };
     const up = (e) => {
-      if (e) { e.preventDefault(); }
-      b.classList.remove('on');
-      const i = INP(); if (!i) return;
-      if (k === 'fire') i.state.touchFire = false;
-      else if (k === 'ads') i.state.touchAds = false;
-      else if (k === 'reload') i.setVirtual('KeyR', false);
-      else if (k === 'jump') i.setVirtual('Space', false);
-      else if (k === 'interact') i.setVirtual('KeyE', false);
-      else if (k === 'crouch') i.setVirtual('KeyC', false);
+      const i = INP();
+      const cancel = e.type === 'touchcancel';
+      for (const t of changedPts(e)) {
+        if (!active.has(t.id)) continue;
+        active.delete(t.id);
+        if (k === 'fire') {
+          if (t.id === fireTouch) { fireTouch = -1; if (i && i.releaseFire) i.releaseFire(t.id); }
+        } else if (k === 'jump' || k === 'melee') {
+          b.classList.remove('on');
+        } else if (k === 'interact') {
+          if (active.size === 0 && i && i.setVirtual) i.setVirtual('KeyE', false);
+        }
+      }
+      if (cancel) {
+        // a cancelled touch sequence drops whatever this button was holding (FIRE latch / E hold)
+        if (k === 'fire' && fireTouch >= 0) { const id = fireTouch; fireTouch = -1; active.clear(); if (i && i.releaseFire) i.releaseFire(id); }
+        if (k === 'interact') { active.clear(); if (i && i.setVirtual) i.setVirtual('KeyE', false); }
+        if (k === 'jump' || k === 'melee') b.classList.remove('on');
+      }
     };
-    b.addEventListener('pointerdown', down);
-    b.addEventListener('pointerup', up);
-    b.addEventListener('pointercancel', up);
-    b.addEventListener('pointerleave', up);
+    b.addEventListener('touchstart', down, { passive: false });
+    b.addEventListener('touchmove', move, { passive: false });
+    b.addEventListener('touchend', up, { passive: true });
+    b.addEventListener('touchcancel', up, { passive: true });
   }
+  G.fullscreen.onChange(() => { /* labels refresh in update() */ });
 
   // ——— events ———
   G.events.on('player:hitEnemy', (p) => { hitT = 0; hitCrit = !!(p && p.crit); hitKill = !!(p && p.killed); });
@@ -461,6 +643,25 @@ export function create(G) {
     const gd = gm && gm.hud ? gm.hud : null;
     const bench = !!G.flags.bench;
     const st = gd ? gd.state : 'boot';
+    const inpMod = INP();
+    const inpState = inpMod && inpMod.state ? inpMod.state : null;
+    // Phase 12: resolved touch mode (?touch / coarse pointer / mobile UA) — also latches on the first real touch
+    if (!touchOn) {
+      if ((G.quality && G.quality.touch) || (G.flags && G.flags.touch === true)) touchOn = true;
+      else if (inpState && inpState.touch) touchOn = true;
+    }
+    if (root.classList.contains('touch-ui') !== touchOn) root.classList.toggle('touch-ui', touchOn);
+    // Phase 12: portrait → auto-pause active play with reason 'orient'; back to landscape resumes ONLY 'orient' pauses
+    // (a manual pause made before rotating stays paused).
+    const portrait = touchOn && (window.innerHeight > window.innerWidth);
+    const activePlay = st === 'roam' || st === 'extraction' || st === 'endless';
+    if (!bench && touchOn && inpMod && inpState) {
+      if (portrait) {
+        if (activePlay && !inpState.paused && inpMod.setPaused) inpMod.setPaused(true, 'orient');
+      } else if (inpState.paused && inpState.pauseReason === 'orient') {
+        if (inpMod.setPaused) inpMod.setPaused(false);
+      }
+    }
     const paused = !!(gd && gd.paused);
     const showTitle = !bench && st === 'title';
     const showPause = !bench && paused && (st === 'roam' || st === 'extraction' || st === 'endless' || st === 'dead');
@@ -471,6 +672,58 @@ export function create(G) {
     el.pause.hidden = !showPause;
     el.debrief.hidden = !showDebrief;
     el.hud.hidden = !showHud;
+    el.rotate.hidden = !(portrait && !bench);
+
+    // fullscreen button labels + support gating (title + pause)
+    const fs = G.fullscreen;
+    if (fs) {
+      const fsLbl = fs.active ? '退出全屏' : '全屏';
+      setText(el.fsTitle, 'fst', fsLbl); setText(el.fsPause, 'fsp', fsLbl);
+      el.fsTitle.hidden = !fs.supported; el.fsPause.hidden = !fs.supported;
+    }
+
+    // ?tdbg=1 → on-screen touch diagnostics (real-device check: Touch Events arriving with real coordinates)
+    const tdbgOn = !!(G.flags && G.flags.touchDbg) && !bench;
+    if (el.tdbg.hidden === tdbgOn) el.tdbg.hidden = !tdbgOn;
+    if (tdbgOn && inpMod && inpMod.getDebug) {
+      const tdD = inpMod.getDebug().touch;
+      const lastEv = tdD && tdD.log && tdD.log.length ? tdD.log[tdD.log.length - 1] : null;
+      const sD = 'touch ' + (tdD ? tdD.src : '?') + '  start ' + (tdD ? tdD.starts : 0) + '  move ' + (tdD ? tdD.moves : 0) + '  end ' + (tdD ? tdD.ends : 0) + '  cancel ' + (tdD ? tdD.cancels : 0)
+        + '\nlast ' + (lastEv ? lastEv.t + ' #' + lastEv.id + ' @ ' + lastEv.x + ',' + lastEv.y : '—')
+        + '   stick ' + (tdD ? tdD.ox + ',' + tdD.oy : '—') + '  fire ' + (tdD && tdD.fireHeld ? 'on' : 'off') + '  ads ' + (tdD && tdD.ads ? 'on' : 'off');
+      if (txtCache.get('tdbg') !== sD) { txtCache.set('tdbg', sD); el.tdbg.textContent = sD; }
+    }
+
+    // ——— Phase 12: touch overlay (visibility, pressed/toggled states, floating-stick visual) ———
+    el.touch.hidden = !(touchOn && activePlay && !showPause && !bench);
+    if (touchOn && inpMod && inpMod.getDebug) {
+      const d = inpMod.getDebug();
+      const td = d.touch;
+      setCls(touchBtn.fire, 'tfire', 'on', !!(inpState && inpState.touchFire));
+      setCls(touchBtn.ads, 'tads', 'on', !!(inpState && inpState.touchAds));
+      setCls(touchBtn.crouch, 'tcrouch', 'on', !!(inpState && inpState.crouch));
+      setCls(touchBtn.interact, 'tinteract', 'on', !!(inpState && inpState.interact));
+      setCls(touchBtn.interact, 'tinteract', 'hot', !!(gd && gd.prompt && gd.prompt.visible && !paused));
+      const wpD = G.modules.weapon && G.modules.weapon.stub !== true ? G.modules.weapon : null;
+      setCls(touchBtn.reload, 'treload', 'on', !!(wpD && wpD.state === 'reloading'));
+      // Phase 12b: only localise the stick visual for a real touch origin — a degenerate (0,0) coordinate pair can
+      // never teleport the stick frame to the top-left corner (it keeps its resting place instead).
+      const live = td.moveId >= 0 && (td.ox > 0 || td.oy > 0);
+      if (el.stick.classList.contains('live') !== live) el.stick.classList.toggle('live', live);
+      if (live) {
+        const sb = el.stick.offsetWidth || 100;
+        const W = window.innerWidth, H = window.innerHeight;
+        const cx = Math.max(sb / 2, Math.min(W - sb / 2, td.ox));
+        const cy = Math.max(sb / 2, Math.min(H - sb / 2, td.oy));
+        el.stick.style.left = (cx - sb / 2).toFixed(1) + 'px';
+        el.stick.style.top = (cy - sb / 2).toFixed(1) + 'px';
+        const r = sb / 2;
+        el.knob.style.transform = 'translate(' + (td.vx * r).toFixed(1) + 'px,' + (-td.vy * r).toFixed(1) + 'px)';
+      } else {
+        if (el.stick.style.left) { el.stick.style.left = ''; el.stick.style.top = ''; }
+        if (el.knob.style.transform) el.knob.style.transform = '';
+      }
+    }
 
     // ——— timers ———
     hitT += dt; dmgKick = Math.max(0, dmgKick - dt * 2.4); retKick = Math.max(0, retKick - dt * 6.5);
@@ -644,14 +897,11 @@ export function create(G) {
       setText(el.deadCd, 'dcd', gd.mode === 'endless' ? '回路中断 · 结算中…' : `重新接入 ${Math.max(0, gd.dead ? gd.dead.countdown : 0).toFixed(1)} s`);
     }
 
-    // ——— fallback input hint ———
-    const hintOn = !!(inp && !inp.touch && !inp.paused && !paused && (st === 'roam' || st === 'extraction' || st === 'endless') && !inp.locked);
-    el.hint.hidden = !hintOn || touchOn;
+    // ——— fallback input hint (desktop only; touch never shows it) ———
+    const hintOn = !!(inp && !inp.touch && !inp.paused && !paused && !touchOn && (st === 'roam' || st === 'extraction' || st === 'endless') && !inp.locked);
+    el.hint.hidden = !hintOn;
     if (hintOn) setText(el.hint, 'hint', inp.everLocked ? '鼠标未锁定 · 点击画面锁定视角（或按住左键拖拽转向）' : '点击画面锁定视角 · 或按住左键拖拽转向 · 右键拖拽瞄准 · E 按住交互');
 
-    // touch overlay
-    if (inp && inp.touch) touchOn = true;
-    el.touch.hidden = !(touchOn && (st === 'roam' || st === 'endless' || st === 'extraction') && !showPause);
     updateRadioHud(dt, true);
   }
 
@@ -671,6 +921,7 @@ export function create(G) {
   function resetUi() {
     hitT = 99; dmgKick = 0; retKick = 0; dmgDirs = []; radioQueue.length = 0; radioCur = null; lastDbKey = '';
     el.dmg.style.opacity = '0'; el.hit.style.opacity = '0'; el.radio.style.opacity = '0';
+    releaseTouchHold();
   }
 
   return {
@@ -678,6 +929,7 @@ export function create(G) {
     update, reset: resetUi,
     getDebug() {
       const gm = GM(); const gd = gm && gm.getDebug ? gm.getDebug() : {};
+      const fs = G.fullscreen;
       return {
         state: gd.state, titleVisible: !el.title.hidden, pauseVisible: !el.pause.hidden, debriefVisible: !el.debrief.hidden,
         hudHidden: el.hud.hidden, introHidden: el.intro.hidden, deadHidden: el.dead.hidden, promptHidden: el.prompt.hidden,
@@ -685,6 +937,13 @@ export function create(G) {
         radioLast: radioCur ? radioCur.text.slice(0, 40) : null, radioCount: radioQueue.length,
         lowHealth: +(G.shot.lowHealth || 0).toFixed(3), postDamage: +(G.shot.damage || 0).toFixed(3),
         quality: G.quality ? G.quality.name : null, sens: INP() && INP().getSensitivity ? INP().getSensitivity() : 1, touch: !el.touch.hidden,
+        touchUi: touchOn, rotateHidden: el.rotate.hidden, tdbg: !el.tdbg.hidden,
+        fullscreen: fs ? { active: fs.active, supported: fs.supported, autoTried: !!fs.autoTried, autoRejected: fs.autoRejected } : null,
+        touchCls: {
+          fire: touchBtn.fire.classList.contains('on'), ads: touchBtn.ads.classList.contains('on'), crouch: touchBtn.crouch.classList.contains('on'),
+          interact: touchBtn.interact.classList.contains('on'), interactHot: touchBtn.interact.classList.contains('hot'), reload: touchBtn.reload.classList.contains('on'),
+        },
+        stickLive: el.stick.classList.contains('live'),
         ammoText: el.amMag.textContent, hpText: el.hpNum.textContent, objText: el.objText.textContent, hintHidden: el.hint.hidden,
         dbGrade: el.dbGrade.textContent,
       };

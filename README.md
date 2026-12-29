@@ -1,10 +1,12 @@
 # PulseProtocol · 脉冲协议
 
-**v1.0.0** · 3A 质感 WebGL2 / Three.js 浏览器第一人称射击游戏 · **100% 程序化资产（零外部素材）**
+**v1.1.0** · 3A 质感 WebGL2 / Three.js 浏览器第一人称射击游戏 · **100% 程序化资产（零外部素材）** · 桌面端 + 移动端触屏自适应
 
 > 风暴暮色下的 80 m × 60 m 立体港区「TIDEGATE-7 潮门七号脉冲中继站」：穿过集装箱堆场、登上高台变电区与重型装配厂房，依次切断三座脉冲中继节点，在防守波次中活下来，登上靠泊的快艇撤离。
 
 游戏全部画面（几何体、PBR 材质贴图、模板贴花、天空与海面、雨丝与体积光、枪械手套、机械敌人）与全部音效音乐均由代码在浏览器运行时程序化生成，没有任何图片 / 模型 / 音频等外部素材文件。构建产物是**单个可离线双击运行的 `dist/index.html`**。
+
+v1.1.0 起完整支持**移动端横屏触屏游玩**：自动识别触屏设备并切入移动端画质与触控 HUD，提供网页全屏（尽力锁定横屏）、悬浮摇杆、右半屏转向、按住 `FIRE` 连射并拖动跟枪、`ADS` 点按切换开镜等一整套触屏操作；桌面端（非触屏）的界面、数值与操作与 v1.0 完全一致。
 
 ---
 
@@ -37,7 +39,8 @@
 - **渲染管线**：自定义 9-pass HDR 后处理（无 EffectComposer）、PCSS 软阴影（8 点遮挡搜索 + 16 点 PCF）、动态光源池、GPU MRT 烘焙 PBR 材质（50 配方 + 运行时世界空间湿润/三平面补丁）、湿沥青整路平面反射、Gerstner 海面、18000 条逆光微雨 + 屋顶高度图遮蔽与逐雨丝剔除、室内外环境探针。
 - **VFX**：5 个 Draw Call 封顶的池化系统（贴花 / 碎片 / 弹壳 / 受光烟尘 / 叠加火花与曳光）；金属、混凝土、木料、水面四类表面差异化反馈；碎片受完整重力落到真实支撑面并反弹静止。
 - **音频**：Web Audio 实时 DSP，75 个配方 / 131 个变体全部程序化合成，5 轨分层音乐，室内外卷积混响，45 声部池，支持自动声学自检 `audio.selfTest()`。
-- **工程质量**：零外部素材静态审计 + 无头浏览器 44 个页面用例 / 647 项断言全自动回归（含单文件 `dist` 冒烟）；内置分项性能剖析器 `window.__perf()`。
+- **移动端触屏适配（v1.1.0）**：触屏自动识别（`pointer: coarse` / 移动 UA / iPadOS）→ 画质自动落 `low` 并收紧（DPR 上限 1.5、low 像素预算 ×0.8 = 80 万），渲染画布钉住 visualViewport 像素；左 46% 悬浮虚拟摇杆（推满顶端冲刺）、右 54% 滑动转向（0.010 rad/px，开镜 ×0.62 精瞄）、**`FIRE` 按住连射 + 拖拽跟枪**（Touch Events 隐式捕获，手指滑出按钮仍有效，移动增量实时转向）、**`ADS` 点按切换开镜**（再次点按 / 换弹 / 近战 / 推满冲刺自动退出）、跳跃 / 下蹲切换 / 换弹 / 近战 / 按住 E 交互 / 暂停按钮、竖屏「请横屏游玩」引导（自动暂停，转回横屏仅恢复 `orient` 暂停，手动暂停保持暂停）、标题与暂停菜单网页全屏（点「接入」时自动尝试全屏并锁定横屏）、半浮点 RT 不可用时优雅回退 ACES 直出管线、iOS Safari 手势（`touchend` / `click`）唤醒音频。
+- **工程质量**：零外部素材静态审计 + 无头浏览器 47 个页面用例 / 737 项断言全自动回归（含单文件 `dist` 冒烟与移动端横屏触控基线）；内置分项性能剖析器 `window.__perf()`。
 
 ---
 
@@ -60,12 +63,12 @@
 ```powershell
 npm install        # 安装依赖（three / vite / vite-plugin-singlefile / playwright-core）
 npm run dev        # 开发服务器 http://127.0.0.1:5173
-npm run build      # 单文件离线构建 → dist/index.html（约 1.40 MB / gzip ≈ 405 KB）
+npm run build      # 单文件离线构建 → dist/index.html（约 1.42 MB / gzip ≈ 416 KB）
 npm run preview    # 预览构建产物 http://127.0.0.1:4173
 npm run verify     # 自动 build → 静态审计 → 无头实机校验 + 截图 → verify-out/
 ```
 
-**直接游玩**：构建后用浏览器（Chrome / Edge 等支持 WebGL2 的桌面浏览器）直接打开 `dist/index.html` 即可，无需服务器、无需联网、无任何外部请求。也可以把 `dist/index.html` 作为 Releases 附件分发。
+**直接游玩**：构建后用浏览器（Chrome / Edge 等支持 WebGL2 的桌面浏览器）直接打开 `dist/index.html` 即可，无需服务器、无需联网、无任何外部请求；手机端（Android Chrome / iOS Safari）将手机横屏后打开同一文件即可触屏游玩（iPhone Safari 可通过「添加到主屏幕」获得全屏启动）。也可以把 `dist/index.html` 作为 Releases 附件分发。
 
 **`npm run verify` 说明**
 - 需要本机安装 Edge 或 Chrome（可用环境变量 `CHROME_PATH` 指定可执行文件路径）。
@@ -98,7 +101,25 @@ node scripts/crop.mjs in.png out.png 100 100 400 300 2                       # �
 | `E`（按住） | 交互：切断中继节点 / 登艇撤离 |
 | `P` / `Esc` | 暂停菜单（切换画质 `low / medium / high / ultra`、调节鼠标灵敏度、重新接入） |
 
-另支持触屏（虚拟摇杆 + 按钮，摇杆推到底即冲刺）与游戏手柄（RT 开火 / LT 瞄准 / LS 冲刺 / A 跳跃 / X 换弹等）的基础输入。
+另支持游戏手柄（RT 开火 / LT 瞄准 / LS 冲刺 / A 跳跃 / X 换弹等）的基础输入。
+
+### 触屏操作（移动端横屏，v1.1.0）
+
+将手机横屏后打开页面（或直接打开 `dist/index.html`）。Android Chrome 在标题点「接入」时会借助这次手势自动请求全屏并尽力锁定横屏；标题与暂停菜单也各有「全屏」按钮（iPhone Safari 无网页全屏 API 时按钮自动隐藏，可「添加到主屏幕」全屏启动）。竖屏时显示「请横屏游玩」并自动暂停当前行动。
+
+| 触控区域 | 功能 |
+|---|---|
+| 左半屏（46%）任意位置按下并拖动 | 悬浮虚拟摇杆：360° 移动，摇杆视觉跟随手指起点、摇杆帽跟随向量；向前推到顶端边缘（>0.92 半径且向上）→ 冲刺，并自动退出开镜 |
+| 右半屏（54%）滑动 | 转向视角（0.010 rad/px；开镜时 ×0.62 精瞄减速；右滑 = 向右看、下滑 = 向下看） |
+| `FIRE` | 按住 = 全自动连射（轻点带 0.07 s 锁存，保证至少 1 发）；**按住期间手指在按钮上拖动 = 同步转向**（0.9× 灵敏度，开镜时再 ×0.62），Touch Events 隐式捕获：手指滑出按钮范围后仍持续收到移动增量，可边连射边压枪 / 追踪目标 |
+| `ADS` | **点按切换开镜**（开镜时按钮橙色高亮）；再次点按、点按 `R` 换弹、`近战`，或把摇杆推满触发冲刺都会自动退出开镜；开镜后仍可在右半屏或 `FIRE` 上顺滑拖拽微调瞄准 |
+| `跳` / `蹲` / `R` / `近战` | 跳跃 / 下蹲切换（高亮）/ 换弹（换弹中高亮）/ 枪托近战；换弹与近战会先退出开镜 |
+| `E 交互` | 靠近中继节点或登艇点出现提示时按住切断 / 登艇（提示出现时按钮高亮）；松手、`touchcancel`、暂停、切后台都会复位 |
+| `Ⅱ`（右上角） | 暂停菜单（画质热切、灵敏度、全屏、继续行动 / 重新接入） |
+
+触屏输入（摇杆、转向、按钮、FIRE 拖拽跟枪）统一基于 **Touch Events**（`touchstart/touchmove/touchend/touchcancel`）：坐标取自 `changedTouches` 的 `clientX/clientY`，手指滑出 FIRE 按钮后仍由隐式捕获持续送达拖拽增量，不依赖各家浏览器实现不一的触摸 Pointer Events。若某设备上触控仍异常，可在地址栏加 `?tdbg=1` 查看屏幕顶部的实时触摸读数（事件来源、计数、最近一次事件的坐标与摇杆原点）。
+
+状态防冲突：暂停（含手动暂停与旋转自动暂停）、页面切后台（`visibilitychange`）与 `touchcancel` 会强制复位所有按住中的触屏输入（虚拟 `E` 按住与 `FIRE` 连射锁存），不会出现「松手后还在开火 / 交互卡住」。竖屏切回横屏时仅当 `pauseReason === 'orient'` 才自动恢复；若此前是玩家手动暂停，则保持暂停。
 
 ---
 
@@ -139,6 +160,8 @@ node scripts/crop.mjs in.png out.png 100 100 400 300 2                       # �
 | `?seed=<数字或字符串>` | 确定性随机种子（默认 `4207`） |
 | `?dt=<秒>` | 固定帧步长（0 < dt ≤ 0.1） |
 | `?q=low\|medium\|high\|ultra\|test` | 强制画质档位（非法值自动回退） |
+| `?touch=1\|0` | 强制开启 / 关闭触屏 UI 与触控布局（默认自动：粗指针 / 移动 UA / iPadOS 判定；触屏设备自动选择 `low` 档） |
+| `?tdbg=1` | 真机触控诊断叠层：显示触屏输入来源（Touch Events）、事件计数与最近一次触摸事件的坐标 / 摇杆原点（默认关闭） |
 | `?autostart=1` | 跳过标题与入场直入自由行动 |
 | `?noaudio=1` / `?noweapon=1` | 挂载静音桩 / 隐藏武器视图模型 |
 | `?ambient=1` | 在 `?shot=1` 模式下也强制开启环境巡逻敌人 |
@@ -159,6 +182,7 @@ node scripts/crop.mjs in.png out.png 100 100 400 300 2                       # �
 | `__perf()` | 分项性能剖析：最近 90 帧均值的帧耗时、各模块 CPU 耗时 `cpu.modules`、各渲染 Pass（`world / shadow / mirror / view / post / readback`）的 `ms / calls / tris`、回读计数 |
 | `__setShot({ cam, fov, exposure, wpose, fxage })` | 动态覆盖相机 / 视场角 / 曝光 / 武器姿态（传 `null` 恢复） |
 | `__bench` | `#bench` 飞越遥测结果（`done / samples / avgMs / medianMs / p99Ms / fps / calls / tris`） |
+| `__G.fullscreen` | 网页全屏封装：`supported / active / enter() / exit() / toggle() / autoTried / autoRejected`（进入时尽力 `screen.orientation.lock('landscape')`，失败静默回退） |
 | `await __G.modules.audio.selfTest()` | 音频离线声学自检（响度 / 峰值 / 削波 / 声部） |
 
 ---
@@ -170,8 +194,8 @@ node scripts/crop.mjs in.png out.png 100 100 400 300 2                       # �
 1. **重新构建**：执行 `npm run build` 生成 `dist/index.html`。
 2. **静态合规审计**：扫描 `src/**/*.js`、`index.html` 与 `dist/index.html`，断言不存在 `data:image/`、`data:audio/`、`;base64,` 等 Base64 素材偷渡、外链 `<script src>` / `<link href>` / `url(http)` / `@import`、或 `.glb / .png / .mp3 ...` 资源导入；打包产物只允许 Three.js 自带的 w3.org 命名空间常量。
 3. **隔离托管**：本地 HTTP 服务器**只**托管 `dist/` 目录（`src/`、`node_modules/` 不可访问）；每个页面用例全程监控网络请求，断言零外部请求、零 `data:`/`blob:` 资源请求、零失败加载、零 HTTP ≥ 400。
-4. **实机用例**：以无头浏览器跑 44 个页面加载、647 项断言，覆盖全部 URL 钩子与展台、关卡几何审计（落地 / 互穿 / 导航连通 / 支撑高度 / 视线与碰撞体）、武器与弹道、机械敌人 AI、音频指纹、任务 FSM（战役全流程 / 无尽模式 / 暂停 / 重开 / 结算）、性能架构（阴影与反射剔除、空间哈希、AI 视线缓存、雨滴缩放、零逐帧回读、Sprint-to-Fire）等。
-5. **`dist` 冒烟三连**：再对单文件产物执行 `?shot=1`、`?show=render&shot=1&q=high`、`?bench=1&benchdur=3` 三项冒烟。
+4. **实机用例**：以无头浏览器跑 47 个页面加载、737 项断言，覆盖全部 URL 钩子与展台、关卡几何审计（落地 / 互穿 / 导航连通 / 支撑高度 / 视线与碰撞体）、武器与弹道、机械敌人 AI、音频指纹、任务 FSM（战役全流程 / 无尽模式 / 暂停 / 重开 / 结算）、性能架构（阴影与反射剔除、空间哈希、AI 视线缓存、雨滴缩放、零逐帧回读、Sprint-to-Fire）、以及 **Phase 12 移动端触屏用例**（Android UA 844×390 @2x 横屏真实 CDP 触摸事件：标题 / 全屏手势 / 悬浮摇杆与冲刺 / 转向灵敏度 / 三指多点触控与部分抬起 / **按住 FIRE 同时拖拽手指 → 连续开火 + 转向** / **点按 ADS 开镜并在再点、换弹、近战、推满冲刺时退出** / 跳跃·下蹲·交互 / `pointercancel`·`visibilitychange`·暂停复位 / 竖屏引导与自动暂停恢复 / 触控 HUD 布局无重叠校验）；截图 `p15-mobile-title.png`、`p15-mobile-hud.png`、`p15-mobile-portrait-rotate.png`。
+5. **`dist` 冒烟四连**：再对单文件产物执行 `?shot=1`、`?show=render&shot=1&q=high`、`?bench=1&benchdur=3` 与**移动端横屏触控基线**（`?autostart=1&q=low`，Android UA 844×390@2x：触控布局 + 按住 FIRE 连射并拖动跟枪 + 右半屏转向 + 点按 ADS）。
 
 结果写入 `verify-out/report.json` 与截图；`verify-out/` 为生成目录，不纳入版本管理。
 
@@ -202,7 +226,7 @@ node scripts/crop.mjs in.png out.png 100 100 400 300 2                       # �
 │  └─ crop.mjs                纯 Node PNG 裁剪/放大助手
 └─ src/
    ├─ main.js                 入口：调用 core/boot.js
-   ├─ core/                   上下文 / 启动循环 / 输入 / 玩家 / 战斗 / 游戏 FSM / 遥测与性能剖析 / 质量预设 / 数据表
+│  ├─ core/                   上下文 / 启动循环 / 输入（触屏摇杆·FIRE 跟枪·ADS 切换）/ 玩家 / 战斗 / 游戏 FSM / 遥测与性能剖析 / 质量预设（触屏自动识别）/ 网页全屏 fullscreen.js / 数据表
    │  └─ tables/              6 张数据表：prop-sizes · material-recipes · audio-table · enemy-tune · quality-presets · flow-config
    ├─ render/                 渲染管线：9-pass HDR 后处理 / PCSS 阴影 / 天空 / 光源池 / 展台
    ├─ mats/                   材质系统：23 族 GLSL + GPU MRT 烘焙 / 贴花图集 / 运行时材质补丁
@@ -212,7 +236,7 @@ node scripts/crop.mjs in.png out.png 100 100 400 300 2                       # �
    ├─ vfx/                    五池 VFX（贴花 / 碎片 / 弹壳 / 烟尘 / 叠加与曳光）+ 程序化图集
    ├─ enemies/                黄蜂 / 猎犬 / 哨塔：刚性骨架与程序化运动、命中体、攻击令牌导演
    ├─ audio/                  Web Audio DSP 原语、75 配方 / 131 变体、分层音乐、混音与自检
-   └─ ui/                     统一工业风 UI（标题 / HUD / 暂停 / 结算 / 触屏）
+   └─ ui/                     统一工业风 UI（标题 / HUD / 暂停 / 结算 / 触屏 HUD 与全屏、横屏引导）
 ```
 
 > 以下目录为**本地生成物或私有资料**，已在 `.gitignore` 中排除、不会上传：`node_modules/`、`dist/`、`verify-out/`、`真实反馈/`、`参考图/`、`.claude/`、`*.log`。
@@ -224,6 +248,7 @@ node scripts/crop.mjs in.png out.png 100 100 400 300 2                       # �
 - 内建 `window.__perf()`（以及 `#bench` 叠层）可直接读取各渲染 Pass 与各模块的逐帧耗时。
 - 主要优化：按需 GPU→CPU 曝光回读（500 ms 节流，空闲帧零回读）；围栏外远景低模且不参与阴影与平面反射；太阳阴影视锥紧贴主场范围、阴影按画质档位降频；物理 4 m 空间哈希；敌人 AI 视线改 AABB 扫掠 + 约 12 Hz 交错缓存（精确三角面 BVH 只用于玩家真实子弹）；碎片静止后零查询；雨滴实例数按画质档位缩放。
 - 30 s `#bench`（`?bench=1&q=low`，无头 SwiftShader 纯 CPU 软件渲染 960×540 内部 672×378）参考值：271 样本、平均约 500 ms/帧、p99 约 0.83 s。这是软件渲染基准，不代表硬件 GPU 上的帧率。
+- **移动端画质策略（v1.1.0）**：触屏设备自动选择 `low` 档并把 DPR 上限收紧到 1.5、low 档像素预算 ×0.8（约 80 万像素），桌面端档位与 DPR 上限（2）不变。渲染器启动时用 4×4 HalfFloat RT 做真实的帧缓冲完整性探针（`EXT_color_buffer_float` / `EXT_color_buffer_half_float`），任一不可用即跳过 9-pass HDR 改走 ACES 直出回退，避免部分移动 GPU 黑屏或帧缓冲不完整。
 
 ---
 
@@ -236,6 +261,7 @@ node scripts/crop.mjs in.png out.png 100 100 400 300 2                       # �
 | Phase 8–10 | 黄金黄昏暴雨美术升级、宏大港区建筑群、真实三角面 BVH 弹道、无限细节打磨与多轮结构修复 |
 | Phase 11–11e | 连续八轮实机试玩反馈：结构 / 物理 / 遮挡 / VFX / 音频细节收净，全画质性能优化，Sprint-to-Fire 奔跑开火姿态一致性 |
 | **v1.0.0** | 封板版本（2026-12-24）：647 项全量回归通过，单文件离线产物 `dist/index.html` |
+| **v1.1.0** | 移动端触屏自适应 + 网页全屏（Phase 12，2026-12-29）：悬浮摇杆 / 拖拽转向 / FIRE 按住连射+拖拽跟枪 / ADS 点按切换 / 全屏+横屏锁定 / 竖屏引导 / 移动端画质收紧 / 半浮点 RT 回退 / 音频解锁兜底；737 项全量回归通过 |
 
 每轮改动的详细数据与验收断言见 `DESIGN.md` §4.4。
 

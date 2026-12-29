@@ -1,7 +1,7 @@
 {
   "name": "pulse-protocol",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "PulseProtocol (脉冲协议) — AAA-feel WebGL2/Three.js browser FPS, 100% procedural assets.",
   "type": "module",
   "scripts": {

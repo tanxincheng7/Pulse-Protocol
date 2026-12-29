@@ -17,6 +17,7 @@ import { createPost } from './post.js';
 import { createShowcase } from './showcase.js';
 import { FLOW_CONFIG } from '../core/tables/flow-config.js';
 import { QUALITY_PRESETS } from '../core/tables/quality-presets.js';
+import { mobilePreset } from '../core/quality.js';
 
 export const implemented = true;
 export const phase = 2;
@@ -59,6 +60,22 @@ export function create(G) {
   } catch {
     G.gpu = { renderer: 'unknown', vendor: '', debugInfo: false, floatRT: false };
   }
+  // ——— Phase 12: half-float render-target support probe (mobile GPUs may expose EXT_color_buffer_half_float only,
+  //     or neither) — real framebuffer-completeness test; when unsupported the 9-pass HDR pipeline is skipped and the
+  //     forward ACES fallback renders the game instead of black / incomplete targets. ———
+  function probeHalfFloatRT() {
+    try {
+      if (!(renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'))) return false;
+      const t = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, format: T.RGBAFormat, depthBuffer: false, stencilBuffer: false });
+      renderer.setRenderTarget(t);
+      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      renderer.setRenderTarget(null);
+      t.dispose();
+      return status === gl.FRAMEBUFFER_COMPLETE;
+    } catch (err) { return false; }
+  }
+  G.gpu.halfFloatExt = { float: !!renderer.extensions.has('EXT_color_buffer_float'), half: !!renderer.extensions.has('EXT_color_buffer_half_float') };
+  G.gpu.halfFloatRT = probeHalfFloatRT();
 
   // ——— Renderer configuration (render-pipeline.md §1) ———
   renderer.outputColorSpace = T.SRGBColorSpace;
@@ -216,8 +233,8 @@ export function create(G) {
     try { compiled = post.selfTest(); } catch (err) {
       if (G.reportError) G.reportError('render', 'post self-test threw: ' + (err && err.message ? err.message : err));
     }
-    if (!compiled || shaderErrors.post.length > 0) {
-      // graceful fallback: forward rendering with ACES tone mapping
+    if (!compiled || shaderErrors.post.length > 0 || G.gpu.halfFloatRT === false) {
+      // graceful fallback: forward rendering with ACES tone mapping (also used when half-float RTs are unsupported)
       advanced = false;
       try { post.dispose(); } catch { /* ignore */ }
       post = null;
@@ -306,11 +323,21 @@ export function create(G) {
   }
 
   // ——— Resolution & render targets ———
+  // Phase 12: touch layouts measure the real visual viewport (address-bar safe) and pin the canvas CSS box to it;
+  // desktop keeps the exact original innerWidth / innerHeight + 100vw × 100vh behaviour.
+  function touchLayout() { return !!(G.quality && G.quality.touch) || G.flags.touch === true; }
+  function viewportCssSize() {
+    if (touchLayout() && typeof window.visualViewport !== 'undefined' && window.visualViewport) {
+      const vv = window.visualViewport;
+      if (vv.width > 1 && vv.height > 1) return [Math.round(vv.width), Math.round(vv.height)];
+    }
+    return [Math.max(2, window.innerWidth || 1280), Math.max(2, window.innerHeight || 720)];
+  }
   function resize() {
-    const cssW = Math.max(2, window.innerWidth || 1280);
-    const cssH = Math.max(2, window.innerHeight || 720);
+    const sz = viewportCssSize();
+    const cssW = sz[0], cssH = sz[1];
     const isTest = G.quality.name === 'test';
-    const dpr = isTest ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = isTest ? 1 : Math.min(window.devicePixelRatio || 1, G.quality.dprCap || 2);
     let pw = Math.max(2, Math.floor(cssW * dpr * dyn.curScale));
     let ph = Math.max(2, Math.floor(cssH * dpr * dyn.curScale));
     const cap = G.quality.pixelCap || 0;
@@ -321,6 +348,12 @@ export function create(G) {
     }
     renderer.setPixelRatio(1);
     renderer.setSize(pw, ph, false);
+    if (touchLayout()) {
+      const cs = renderer.domElement.style;
+      cs.width = cssW + 'px'; cs.height = cssH + 'px';
+    } else if (renderer.domElement.style.width) {
+      renderer.domElement.style.width = ''; renderer.domElement.style.height = '';
+    }
     curRes[0] = pw;
     curRes[1] = ph;
     worldCamera.aspect = pw / ph;
@@ -330,6 +363,12 @@ export function create(G) {
     if (post) post.resize(pw, ph, G.quality);
   }
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => { resize(); setTimeout(resize, 250); setTimeout(resize, 600); });
+  if (typeof window.visualViewport !== 'undefined' && window.visualViewport) {
+    const onVV = () => { if (touchLayout()) resize(); };
+    window.visualViewport.addEventListener('resize', onVV);
+    window.visualViewport.addEventListener('scroll', onVV);
+  }
 
   // ——— Interior boxes (volumetric dust boost + camera-inside env swap) ———
   function setInteriorBoxes(boxes) {
@@ -406,7 +445,7 @@ export function create(G) {
     const idx = QUALITY_ORDER.indexOf(from);
     if (idx <= 0) return; // already at the lowest tier
     const to = QUALITY_ORDER[idx - 1];
-    const preset = QUALITY_PRESETS[to];
+    const preset = mobilePreset(to, G.flags) || QUALITY_PRESETS[to];
     const next = Object.freeze({
       ...G.quality,
       ...preset,
@@ -429,7 +468,7 @@ export function create(G) {
   function applyQuality(name) {
     if (!QUALITY_PRESETS[name]) return null;
     const from = G.quality.name;
-    const preset = QUALITY_PRESETS[name];
+    const preset = mobilePreset(name, G.flags) || QUALITY_PRESETS[name];
     const next = Object.freeze({
       ...G.quality,
       ...preset,
@@ -679,6 +718,7 @@ export function create(G) {
   function getDebug() {
     return {
       advanced, pcssActive, interiorProbeReady: !!interiorEnvTex, interiorSwaps, compileAsyncDone, interiorBoxes: interiorBoxes.length,
+      halfFloatRT: G.gpu.halfFloatRT, halfFloatExt: G.gpu.halfFloatExt, touchLayout: touchLayout(), dprCap: G.quality.dprCap || 2,
       shaderErrors: { post: shaderErrors.post.length, sky: shaderErrors.sky.length, mat: shaderErrors.mat.length, shadow: shaderErrors.shadow.length, other: shaderErrors.other.length },
     };
   }

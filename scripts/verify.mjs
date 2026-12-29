@@ -342,6 +342,25 @@ function geoWindingAudit() {
   check('static: src/ui is pure DOM/CSS with system fonts only (no remote fonts/images/imports; title, HUD, pause, debrief, touch)', /id="btn-connect"/.test(uiSrc) && /id="hud-prompt"/.test(uiSrc) && /id="debrief"/.test(uiSrc) && /id="touch"/.test(uiSrc) && !/https?:\/\//.test(uiSrc) && !/@import|@font-face/.test(uiSrc) && !/\.(png|jpg|svg|woff2?)['"]/.test(uiSrc), '');
   const gameSrc = fs.readFileSync(path.join(ROOT, 'src', 'core', 'game.js'), 'utf8');
   check('static: src/core/game.js implements the mission FSM (title/intro/roam/extraction/debrief/dead/endless, order lock, interrupt grace, waves)', ['startCampaign','startEndless','skipIntro','restart','completeObjective','enterDead','respawn','startSeverWave','updateEndless','enterRoam'].every((f) => gameSrc.includes(f)), '');
+  // ——— Phase 12 invariants: mobile viewport meta, fullscreen wrapper, touch input API, touch HUD, RT probe, audio unlock ———
+  const idxHtml12 = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  check('[p12] index.html: mobile viewport (viewport-fit=cover, no zoom), theme-color + apple web-app meta, touch-action:none + overscroll lock', /name="viewport"[^>]*width=device-width[^>]*user-scalable=no[^>]*viewport-fit=cover/.test(idxHtml12) && /name="theme-color"/.test(idxHtml12) && /name="apple-mobile-web-app-capable" content="yes"/.test(idxHtml12) && /touch-action:\s*none/.test(idxHtml12) && /overscroll-behavior:\s*none/.test(idxHtml12), '');
+  const qSrc12 = fs.readFileSync(path.join(ROOT, 'src', 'core', 'quality.js'), 'utf8');
+  const fsSrc12 = fs.readFileSync(path.join(ROOT, 'src', 'core', 'fullscreen.js'), 'utf8');
+  const uiSrc12 = fs.readFileSync(path.join(ROOT, 'src', 'ui', 'index.js'), 'utf8');
+  const inSrc12 = fs.readFileSync(path.join(ROOT, 'src', 'core', 'input.js'), 'utf8');
+  const rdSrc12 = fs.readFileSync(path.join(ROOT, 'src', 'render', 'index.js'), 'utf8');
+  const auSrc12 = fs.readFileSync(path.join(ROOT, 'src', 'audio', 'index.js'), 'utf8');
+  const grSrc12 = fs.readFileSync(path.join(ROOT, 'src', 'world', 'ground.js'), 'utf8');
+  check('[p12] quality.js: touch auto-detect (coarse pointer / mobile UA / iPadOS), ?touch flag, mobile DPR cap 1.5 + low pixelCap ×0.8, auto tier low on touch (desktop untouched)', /export function isTouchDevice/.test(qSrc12) && /export function resolveTouchMode/.test(qSrc12) && /dprCap:\s*touch \? 1\.5 : 2/.test(qSrc12) && /pixelCap \* 0\.8/.test(qSrc12) && /return 'low'/.test(qSrc12));
+  check('[p12] fullscreen.js: Fullscreen API + webkit/moz/ms fallbacks, orientation.lock("landscape") best-effort, display:fullscreen event (plain factory, not a registry module)', /export function createFullscreen/.test(fsSrc12) && /'landscape'/.test(fsSrc12) && /webkitRequestFullscreen/.test(fsSrc12) && /display:fullscreen/.test(fsSrc12) && /G\.fullscreen = api/.test(fsSrc12));
+  check('[p12] input.js touch API: Touch Events only (touchstart/move/end/cancel, non-passive, Touch.identifier; no touch PointerEvent handlers), floating stick + look zones (46/54 split), FIRE hold+drag look, ADS tap toggle, hold reset on pause/visibility/touchcancel', ['pressFire', 'dragFire', 'releaseFire', 'toggleAds', 'adsOff', 'TOUCH_LOOK_SENS', 'TOUCH_FIRE_LOOK', 'TOUCH_ADS_SLOW', 'TOUCH_ZONE_SPLIT', 'TOUCH_STICK_DEAD', 'TOUCH_FIRE_LATCH'].every((k) => inSrc12.includes(k)) && /state\.touchAds = !state\.touchAds/.test(inSrc12) && ['touchstart', 'touchmove', 'touchend', 'touchcancel'].every((k) => inSrc12.includes("window.addEventListener('" + k + "', onTouch")) && /window\.addEventListener\('touchstart', onTouchStart, \{ passive: false \}\)/.test(inSrc12) && /window\.addEventListener\('touchmove', onTouchMove, \{ passive: false \}\)/.test(inSrc12) && /dropTouchHolds\(\);\s*virtualKeys\.delete\('KeyE'\);/.test(inSrc12) && /resetTouchState\(\); virtualKeys\.clear\(\); pending\.jump = pending\.reload = pending\.melee = false/.test(inSrc12) && /txy\(t\)/.test(inSrc12) && /src: 'touch-events'/.test(inSrc12) && !/onPointerDown|onPointerMove|onPointerUp/.test(inSrc12));
+  check('[p12] ui touch HUD: 8 buttons + floating stick on Touch Events (touchstart/touchmove/touchend/touchcancel), rotate-to-landscape overlay, auto-pause only when reason "orient" resumes, auto fullscreen on connect/endless tap, ?tdbg=1 readout', ['#rotate-hint', 'tbtn pause', 'id="t-stick"', "pauseReason === 'orient'", 'enterPlay', 'createFullscreen', '#ui-root.touch-ui', 'touch-keys', '#tdbg'].every((k) => uiSrc12.includes(k)) && ["addEventListener('touchstart', down, { passive: false })", "addEventListener('touchmove', move, { passive: false })", "addEventListener('touchend', up", "addEventListener('touchcancel', up", 'G.flags.touchDbg'].every((k) => uiSrc12.includes(k)) && !/setPointerCapture/.test(uiSrc12));
+  const pmSrc12 = fs.readFileSync(path.join(ROOT, 'src', 'core', 'params.js'), 'utf8');
+  check('[p12] params: ?touch=1|0 and ?tdbg=1 parsed into flags (touchDbg = real-device touch readout)', /\btouch,\s+\/\/ true = force touch UI/.test(pmSrc12) && /touchDbg: flag\('tdbg'\)/.test(pmSrc12));
+  check('[p12] render half-float RT probe: EXT_color_buffer_float / EXT_color_buffer_half_float + FBO completeness → HDR post skipped for the ACES fallback (ground planar too)', /function probeHalfFloatRT/.test(rdSrc12) && /EXT_color_buffer_half_float/.test(rdSrc12) && /FRAMEBUFFER_COMPLETE/.test(rdSrc12) && /halfFloatRT === false/.test(rdSrc12) && /halfFloatRT === false\) \? 0/.test(grSrc12));
+  check('[p12] audio unlock also on touchend / click (iOS Safari) and only marks unlocked once the context is running', ['touchend', 'click', 'pointerup'].every((k) => auSrc12.includes("'" + k + "', unlock")) && /ctx\.state === 'running'/.test(auSrc12));
+  check('[p12] render resize: desktop keeps CSS 100vw/100vh (no inline canvas style); touch layout pins visual-viewport px and listens to orientationchange', /function touchLayout/.test(rdSrc12) && /visualViewport/.test(rdSrc12) && /orientationchange/.test(rdSrc12) && /G\.quality\.dprCap/.test(rdSrc12));
 }
 
 // ————————————————————————————————————————————————————————————————
@@ -398,10 +417,12 @@ async function main() {
 
   const waitFrames = (page, n) => page.evaluate((k) => new Promise((res) => { let c = 0; const tick = () => { if (++c >= k) res(c); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); }), n);
 
-  async function openCase(label, urlPath, { waitReady = true, screenshot = null, timeout = 120000, viewport = VIEWPORT } = {}) {
+  async function openCase(label, urlPath, { waitReady = true, screenshot = null, timeout = 120000, viewport = VIEWPORT, deviceScaleFactor = 1, isMobile = false, hasTouch = false, userAgent = null } = {}) {
     currentCase = label;
     console.log(`\n=== ${label}  (${urlPath}) ===`);
-    const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+    const ctxOpts = { viewport, deviceScaleFactor, isMobile, hasTouch };
+    if (userAgent) ctxOpts.userAgent = userAgent;
+    const ctx = await browser.newContext(ctxOpts);
     const page = await ctx.newPage();
     const net = attachNet(page);
     const consoleErrors = [];
@@ -1447,10 +1468,21 @@ async function main() {
   }
   {
     const { ctx, page, consoleErrors, net } = await openCase('p5-fx-show', '?show=fx&shot=1&q=high', { screenshot: 'show-fx-surfaces.png', timeout: 240000 });
-    const info = await page.evaluate(() => {
-      const G = window.__G; const fx = G.modules.fx; const d = fx.getDebug();
-      return { errors: window.__errors.length, fatal: window.__fatal, mode: window.__stats().mode, mods: Object.keys(G.modules).sort(), adv: window.__stats().advanced, soft: window.__stats().softShadows, calls: window.__stats().calls, dbg: d, rdbg: G.modules.render.getDebug(), poolTypes: fx.pools.map((m) => (m.isInstancedMesh ? 'inst:' + m.count : m.isMesh && m.geometry.attributes.position ? 'mesh:' + m.geometry.attributes.position.count : 'other')) };
-    });
+    // Phase 12 harness hardening (assertion unchanged): the auto volley's air tracer only lives ~0.14 s of game time, so a
+    // single wall-clock sample after __ready can miss it on slow software frames. Poll per rAF in-page until the exact
+    // predicate of the check below holds (the demo cycle fires every 0.42 s and an air shot every 4th cycle) and resolve
+    // with that snapshot.
+    const info = await page.evaluate(() => new Promise((resolve) => {
+      const G = window.__G; const fx = G.modules.fx;
+      const t0 = performance.now();
+      const build = () => {
+        const d = fx.getDebug();
+        return { errors: window.__errors.length, fatal: window.__fatal, mode: window.__stats().mode, mods: Object.keys(G.modules).sort(), adv: window.__stats().advanced, soft: window.__stats().softShadows, calls: window.__stats().calls, dbg: d, rdbg: G.modules.render.getDebug(), poolTypes: fx.pools.map((m) => (m.isInstancedMesh ? 'inst:' + m.count : m.isMesh && m.geometry.attributes.position ? 'mesh:' + m.geometry.attributes.position.count : 'other')) };
+      };
+      const live = (d) => d.counters.impacts.metal >= 1 && d.counters.impacts.concrete >= 1 && d.counters.impacts.water >= 1 && d.active.decals >= 2 && d.active.smoke >= 3 && d.active.shells >= 1 && d.active.additive >= 4 && d.active.tracers >= 1 && d.counters.tracers >= 1;
+      const tick = () => { const info = build(); if (live(info.dbg) || performance.now() - t0 > 45000) resolve(info); else requestAnimationFrame(tick); };
+      tick();
+    }));
     check('[p5] ?show=fx q=high: ready, no fatal, no errors, fx+mats+render mounted', info.fatal === null && info.errors === 0 && info.mods.join(',') === 'fx,mats,render' && info.mode === 'show:fx', JSON.stringify({ e: info.errors, m: info.mods, mode: info.mode }));
     check('[p5] pipeline advanced + softShadows; all shader buckets 0', info.adv === true && info.soft === true && Object.values(info.rdbg.shaderErrors).reduce((a, b) => a + b, 0) === 0, JSON.stringify(info.rdbg.shaderErrors));
     const d = info.dbg;
@@ -2867,6 +2899,389 @@ async function main() {
     await ctx.close();
   }
 
+
+  // ——————————————————————————————————————————————————————————————
+  // 9b) PHASE 12 — mobile-adaptive touch gameplay (Android UA, 844×390 landscape @2x, real CDP touch events)
+  // ——————————————————————————————————————————————————————————————
+  const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+  const MOBILE_VP = { width: 844, height: 390 };
+  const mobileCtxOpts = { viewport: MOBILE_VP, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: MOBILE_UA };
+  const p15Touch = (cdp) => {
+    const active = new Map();
+    const tp = (arr) => arr.filter(Boolean).map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), id: p.id, radiusX: 6, radiusY: 6, force: 1 }));
+    const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: tp(pts) });
+    const api = {
+      start(id, x, y) { active.set(id, { x, y, id }); return send('touchStart', [...active.values()]); },
+      move(id, x, y) { active.set(id, { x, y, id }); return send('touchMove', [...active.values()]); },
+      end(id) { const p = active.get(id); active.delete(id); return send('touchEnd', [p]); },
+      endAll() { const all = [...active.values()]; active.clear(); return send('touchEnd', all); },
+      cancel() { active.clear(); return send('touchCancel', []); },
+      async tap(x, y, id = 1, hold = 60) { await api.start(id, x, y); await sleep(hold); await api.end(id); },
+    };
+    return api;
+  };
+  const p15Rect = (page, sel) => page.evaluate((s) => {
+    const e = document.querySelector(s); if (!e) return null;
+    const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+    return { x: r.left, y: r.top, w: r.width, h: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2, right: r.right, bottom: r.bottom, display: cs.display, vis: !!(e.offsetWidth || e.offsetHeight) };
+  }, sel);
+  const p15Wf = async (page, fn, arg, timeout = 15000) => { try { await page.waitForFunction(fn, arg, { timeout, polling: 50 }); return true; } catch (e) { return false; } };
+  const p15Snap = (page) => page.evaluate(() => {
+    const G = window.__G; const I = G.modules.input; const id = I.getDebug(); const P = G.modules.player; const W = G.modules.weapon; const gd = G.modules.game.getDebug();
+    return { st: gd.state, paused: I.state.paused, reason: I.state.pauseReason, mv: [+I.state.moveX.toFixed(3), +I.state.moveZ.toFixed(3)], sprint: I.state.sprint, fire: I.state.fire, ads: I.state.ads,
+      interact: I.state.interact, crouch: I.state.crouch, touchAds: I.state.touchAds, touchFire: I.state.touchFire, keys: id.virtualKeys, td: id.touch,
+      yaw: +P.yaw.toFixed(4), pitch: +P.pitch.toFixed(4), pos: P.pos.map((v) => +v.toFixed(2)), hp: P.hp, psprint: P.getDebug().sprint,
+      shots: W.getDebug().shotsFired, wads: +W.ads.toFixed(3), wstate: W.state, ammo: W.ammo, ui: G.modules.hud.getDebug() };
+  });
+
+  // 9b-1) mobile title / boot / fullscreen gesture
+  {
+    const { ctx, page, consoleErrors, net } = await openCase('p15-mobile-title', '?', { screenshot: 'p15-mobile-title.png', timeout: 360000, ...mobileCtxOpts });
+    const cdp = await ctx.newCDPSession(page);
+    const touch = p15Touch(cdp);
+    const t = await page.evaluate(() => {
+      const G = window.__G; const q = G.quality; const ui = G.modules.hud.getDebug(); const cv = document.getElementById('gl'); const rm = G.modules.render.getDebug();
+      return { ready: window.__ready, fatal: window.__fatal, errors: window.__errors.length, state: G.modules.game.state,
+        q: { name: q.name, auto: q.auto, touch: q.touch, dprCap: q.dprCap, pixelCap: q.pixelCap, dynRes: q.dynRes },
+        ui: { title: ui.titleVisible, touchUi: ui.touchUi, touch: ui.touch, rotateHidden: ui.rotateHidden, fs: ui.fullscreen },
+        inner: [innerWidth, innerHeight], coarse: matchMedia('(pointer: coarse)').matches, cv: [cv.width, cv.height, cv.style.width, cv.style.height],
+        rm: { touch: rm.touchLayout, dprCap: rm.dprCap, halfFloatRT: rm.halfFloatRT }, advanced: window.__stats().advanced };
+    });
+    check('[p15] mobile boot (Android UA, 844×390 @2x, no ?touch): lands on title, touch UI auto-resolved, overlay hidden on title, 0 errors', t.ready === true && t.fatal === null && t.errors === 0 && t.state === 'title' && t.ui.title === true && t.ui.touchUi === true && t.ui.touch === false && t.ui.rotateHidden === true, JSON.stringify({ st: t.state, ui: t.ui, err: t.errors }));
+    check('[p15] mobile quality auto-pick: tier low (touch), DPR cap 1.5, low pixel budget ×0.8 = 800k, dynRes on — desktop preset untouched', t.q.name === 'low' && t.q.auto === true && t.q.touch === true && t.q.dprCap === 1.5 && t.q.pixelCap === 800000 && t.q.dynRes === true, JSON.stringify(t.q));
+    check('[p15] touch-layout renderer: canvas pinned to visual-viewport px (844×390), backing ≤ 1.5× CSS and ≤ 800k px, half-float RT probed (advanced iff supported)', t.inner[0] === 844 && t.inner[1] === 390 && t.cv[2] === '844px' && t.cv[3] === '390px' && t.cv[0] / 844 <= 1.5 && t.cv[0] * t.cv[1] <= 800000 && t.rm.touch === true && t.rm.dprCap === 1.5 && (t.rm.halfFloatRT === true ? t.advanced === true : t.advanced === false), JSON.stringify({ inner: t.inner, cv: t.cv, rm: t.rm, adv: t.advanced }));
+    const btns = {}; for (const sel of ['#btn-connect', '#btn-endless', '#btn-fs-title']) btns[sel] = await p15Rect(page, sel);
+    const tk = await p15Rect(page, '#title .touch-keys'); const keys = await p15Rect(page, '#title .keys');
+    const bArr = Object.values(btns);
+    const inVp = bArr.every((r) => r && r.vis && r.x >= 0 && r.y >= 0 && r.right <= 844 && r.bottom <= 390 && r.h >= 40 && r.w >= 60);
+    let overlap = false; for (let i = 0; i < bArr.length; i++) for (let j = i + 1; j < bArr.length; j++) { const a = bArr[i], b = bArr[j]; if (a.x < b.right - 0.5 && b.x < a.right - 0.5 && a.y < b.bottom - 0.5 && b.y < a.bottom - 0.5) overlap = true; }
+    check('[p15] title layout: 接入 / 无尽防守 / 全屏 inside 844×390 (≥ 40 px tall, no overlap); touch hint row shown, desktop keys row hidden', inVp && !overlap && tk && tk.vis && tk.display !== 'none' && tk.bottom <= 390 && keys && keys.display === 'none', JSON.stringify({ btns, tk, kd: keys && keys.display }));
+    check('[p15] mobile title screenshot saved → verify-out/p15-mobile-title.png', fs.existsSync(path.join(OUT, 'p15-mobile-title.png')));
+    assertNet(net, consoleErrors, base);
+    // portrait on the title: rotate overlay covers the page, title state is not paused
+    await page.setViewportSize({ width: 390, height: 844 });
+    const rotP = await p15Wf(page, () => { const u = window.__G.modules.hud.getDebug(); return u.rotateHidden === false && innerWidth === 390 && innerHeight === 844; }, null, 25000);
+    const rotT = await page.evaluate(() => ({ paused: window.__G.modules.input.state.paused, hint: !document.getElementById('rotate-hint').hidden, text: document.getElementById('rotate-hint').textContent }));
+    check('[p15] portrait on title → rotate-to-landscape overlay (请横屏游玩), title not paused', rotP && rotT.hint === true && rotT.paused === false && rotT.text.includes('请横屏游玩'), JSON.stringify(rotT));
+    await page.setViewportSize(MOBILE_VP);
+    const rotB = await p15Wf(page, () => { const u = window.__G.modules.hud.getDebug(); return u.rotateHidden === true && innerWidth === 844 && u.titleVisible === true; }, null, 25000);
+    check('[p15] back to landscape → rotate overlay hidden, title visible', rotB);
+    // tap 接入: campaign intro starts; the touch tap doubles as the fullscreen user gesture
+    const rc = await p15Rect(page, '#btn-connect');
+    await touch.tap(rc.cx, rc.cy, 1, 80);
+    const introOk = await p15Wf(page, () => window.__G.modules.game.state === 'intro', null, 25000);
+    const fsr = await p15Wf(page, () => window.__G.modules.hud.getDebug().fullscreen.autoTried === true && window.__G.modules.hud.getDebug().fullscreen.active === true, null, 15000);
+    const fsD = await page.evaluate(() => ({ st: window.__G.modules.game.state, fs: window.__G.modules.hud.getDebug().fullscreen, tag: document.fullscreenElement ? document.fullscreenElement.tagName : null }));
+    check('[p15] tapping 接入 by touch starts the intro and auto-requests fullscreen inside the user gesture (granted: fullscreenElement=HTML, autoRejected 0)', introOk && fsr && fsD.fs.autoTried === true && fsD.fs.autoRejected === 0 && fsD.fs.active === true && fsD.tag === 'HTML' && fsD.st === 'intro', JSON.stringify(fsD));
+    assertNet(net, consoleErrors, base);
+    await ctx.close();
+  }
+
+  // 9b-2) mobile gameplay: every touch control, FIRE hold+drag, ADS tap-toggle, resets, rotate, fullscreen
+  {
+    const { ctx, page, consoleErrors, net } = await openCase('p15-mobile-play', '?autostart=1&q=low', { timeout: 420000, ...mobileCtxOpts });
+    const cdp = await ctx.newCDPSession(page);
+    const touch = p15Touch(cdp);
+    const ev = (fn, arg) => page.evaluate(fn, arg);
+    const ready = await p15Wf(page, () => { const G = window.__G; return G && G.modules.game.state === 'roam' && G.modules.hud.getDebug().touch === true; }, null, 30000);
+    // calm the yard (no ambient spawns / sentries / damage) so the touch script is deterministic
+    await ev(() => { const G = window.__G; G.modules.enemies.ceaseFire(); G.modules.enemies.armAmbient(false); G.modules.enemies.reset(); window.__healIv = setInterval(() => { try { G.modules.player.heal(100); } catch (e) {} }, 400); });
+    check('[p15] mobile gameplay boots straight into roam with the touch overlay visible', ready);
+    const evSrc = await ev(() => { const d = window.__G.modules.input.getDebug().touch; return { src: d.src, starts: d.starts, moves: d.moves, ends: d.ends, cancels: d.cancels }; });
+    check('[p15] touch input source: Touch Events only (src = touch-events, zero events before the first touch)', evSrc.src === 'touch-events' && evSrc.starts === 0 && evSrc.moves === 0 && evSrc.ends === 0 && evSrc.cancels === 0, JSON.stringify(evSrc));
+    // regression (real-device finding): touch-type PointerEvents — e.g. browsers that deliver clientX/clientY = 0 — must be ignored outright
+    const zc = await ev(() => {
+      const G = window.__G; const I = G.modules.input;
+      const mk = (type) => new PointerEvent(type, { pointerType: 'touch', pointerId: 99, clientX: 0, clientY: 0, bubbles: true, cancelable: true });
+      window.dispatchEvent(mk('pointerdown')); window.dispatchEvent(mk('pointermove')); window.dispatchEvent(mk('pointerup'));
+      const d = I.getDebug().touch;
+      return { moveId: d.moveId, lookId: d.lookId, fireId: d.fireId, starts: d.starts, mv: [I.state.moveX, I.state.moveZ] };
+    });
+    check('[p15] regression: touch-type PointerEvents (zero clientX/clientY) are ignored — they cannot start stick/look/fire; Touch Events are the sole touch source', zc.moveId === -1 && zc.lookId === -1 && zc.fireId === -1 && zc.starts === 0 && zc.mv[0] === 0 && zc.mv[1] === 0, JSON.stringify(zc));
+    // layout: all buttons + floating stick + HUD panels inside the viewport, ≥ 40 px targets, pairwise disjoint
+    const rects = await ev(() => {
+      const sels = ['#t-stick', '.tbtn.fire', '.tbtn.ads', '.tbtn.jump', '.tbtn.reload', '.tbtn.melee', '.tbtn.crouch', '.tbtn.interact', '.tbtn.pause', '#hud-tl', '#hud-obj', '#hud-hp', '#hud-ammo', '#hud-radio'];
+      const out = {}; for (const s of sels) { const e = document.querySelector(s); const r = e.getBoundingClientRect(); out[s] = { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }
+      out._vp = [innerWidth, innerHeight]; out._hint = document.getElementById('hud-hint').hidden; out._n = document.querySelectorAll('#touch .tbtn').length;
+      out._tk = getComputedStyle(document.querySelector('#title .touch-keys')).display; out._keys = getComputedStyle(document.querySelector('#title .keys')).display;
+      return out;
+    });
+    const rNames = Object.keys(rects).filter((k) => !k.startsWith('_'));
+    const allIn = rNames.every((k) => { const r = rects[k]; return r.w > 0 && r.h > 0 && r.x >= -0.5 && r.y >= -0.5 && r.r <= rects._vp[0] + 0.5 && r.b <= rects._vp[1] + 0.5; });
+    const btnSizes = ['.tbtn.fire', '.tbtn.ads', '.tbtn.jump', '.tbtn.reload', '.tbtn.melee', '.tbtn.crouch', '.tbtn.interact', '.tbtn.pause'].every((k) => Math.min(rects[k].w, rects[k].h) >= 40);
+    const pairs = []; for (let i = 0; i < rNames.length; i++) for (let j = i + 1; j < rNames.length; j++) { const a = rects[rNames[i]], b = rects[rNames[j]]; if (a.x < b.r - 0.5 && b.x < a.r - 0.5 && a.y < b.b - 0.5 && b.y < a.b - 0.5) pairs.push(rNames[i] + '×' + rNames[j]); }
+    check('[p15] touch HUD layout 844×390: 8 buttons + floating stick + 4 HUD panels + radio subtitle all inside the viewport, pairwise non-overlapping; buttons ≥ 40 px', rects._n === 8 && allIn && btnSizes && pairs.length === 0 && rects._hint === true, JSON.stringify({ n: rects._n, allIn, btnSizes, pairs }));
+    await page.screenshot({ path: path.join(OUT, 'p15-mobile-hud.png'), timeout: 150000 });
+    check('[p15] mobile HUD screenshot saved → verify-out/p15-mobile-hud.png', fs.existsSync(path.join(OUT, 'p15-mobile-hud.png')));
+    // reset the player to the insertion point facing forward for deterministic look/move math
+    await ev(() => { window.__G.modules.player.teleport(8, 0, 44, 0, 0); });
+    await sleep(200);
+
+    // ——— floating move stick + sprint push ———
+    const st0 = { x: 110, y: 300 };
+    await touch.start(1, st0.x, st0.y); await touch.move(1, st0.x, st0.y - 50);
+    const mvOk = await p15Wf(page, () => window.__G.modules.input.state.moveZ > 0.5, null, 12000);
+    const sv = await ev(() => { const st = document.getElementById('t-stick'); const d = window.__G.modules.input.getDebug().touch; const r = st.getBoundingClientRect(); return { live: st.classList.contains('live'), cx: r.left + r.width / 2, cy: r.top + r.height / 2, left: parseFloat(st.style.left), top: parseFloat(st.style.top), w: st.offsetWidth, knob: document.getElementById('t-knob').style.transform, ox: d.ox, oy: d.oy, vx: d.vx, vy: d.vy, radius: d.radius, starts: d.starts, log: d.log.slice(-8) }; });
+    let s = await p15Snap(page);
+    check('[p15] floating stick: left-zone touch → forward move (moveZ > 0.5); touch origin = real coords (110,300); stick visual localised at the finger (left/top = ox/oy − sb/2, never the (0,0) corner), knob tracks the vector, event log records start (110,300)', mvOk && s.mv[1] > 0.5 && sv.live === true && Math.abs(sv.ox - 110) <= 1 && Math.abs(sv.oy - 300) <= 1 && Math.abs(sv.cx - sv.ox) <= 1.5 && Math.abs(sv.cy - sv.oy) <= 1.5 && sv.left > 20 && Math.abs(sv.left - (sv.ox - sv.w / 2)) <= 1.5 && Math.abs(sv.top - (sv.oy - sv.w / 2)) <= 1.5 && /translate\(/.test(sv.knob) && sv.vy > 0.7 && sv.starts >= 1 && sv.log.some((l) => l.t === 'start' && Math.abs(l.x - 110) <= 1 && Math.abs(l.y - 300) <= 1), JSON.stringify({ mv: s.mv, sv }));
+    await touch.move(1, st0.x, st0.y - 70);
+    const sprOk = await p15Wf(page, () => { const G = window.__G; const st = G.modules.input.state; return st.sprint === true && G.modules.input.getDebug().touch.sprint === true && G.modules.player.getDebug().sprint === true; }, null, 15000);
+    check('[p15] pushing the stick to the top rim triggers sprint (input sprint + player sprint pose)', sprOk);
+    await touch.end(1);
+    const stopOk = await p15Wf(page, () => { const G = window.__G; const st = G.modules.input.state; return st.moveZ === 0 && st.sprint === false && G.modules.input.getDebug().touch.moveId === -1 && G.modules.hud.getDebug().stickLive === false; }, null, 12000);
+    check('[p15] releasing the stick stops movement + sprint and parks the stick visual', stopOk);
+
+    // ——— right-half drag look (sensitivity 0.010 rad/px, drag right = look right, drag down = look down) ———
+    s = await p15Snap(page); let yaw0 = s.yaw, pitch0 = s.pitch;
+    await touch.start(1, 600, 140); await touch.move(1, 620, 140); await sleep(70); await touch.move(1, 640, 140); await sleep(70); await touch.move(1, 660, 140);
+    const lookOk = await p15Wf(page, (y) => Math.abs(window.__G.modules.player.yaw - y + 0.6) < 0.05, yaw0, 15000);
+    s = await p15Snap(page);
+    check('[p15] right-half drag +60 px → yaw −0.60 rad (0.010 rad/px, drag right = look right)', lookOk && s.yaw < yaw0 - 0.5, JSON.stringify({ yaw0, yaw: s.yaw }));
+    const pitch1 = s.pitch;
+    await touch.move(1, 660, 160); await sleep(70); await touch.move(1, 660, 180); await sleep(100); await touch.move(1, 660, 180);
+    const pitOk = await p15Wf(page, (p) => window.__G.modules.player.pitch < p - 0.35, pitch1, 15000);
+    check('[p15] drag down +40 px → pitch decreases (look down)', pitOk, JSON.stringify({ pitch1, p2: (await p15Snap(page)).pitch }));
+    await touch.end(1);
+    await ev(() => { window.__G.modules.player.teleport(8, 0, 44, 0, 0); });
+    await sleep(200);
+
+    // ——— three-finger multi-touch: stick + look + FIRE, partial release ———
+    const rf = await p15Rect(page, '.tbtn.fire'); const fx = rf.cx, fy = rf.cy;
+    await touch.start(1, st0.x, st0.y); await touch.move(1, st0.x, st0.y - 50);
+    await p15Wf(page, () => window.__G.modules.input.state.moveZ > 0.5, null, 12000);
+    await touch.start(2, 560, 140); await touch.move(2, 590, 140);
+    await touch.start(3, fx, fy);
+    const mtOk = await p15Wf(page, () => { const G = window.__G; const d = G.modules.input.getDebug().touch; const st = G.modules.input.state; return st.touchFire === true && d.lookId >= 0 && d.moveId >= 0 && d.fireId >= 0 && new Set([d.moveId, d.lookId, d.fireId]).size === 3; }, null, 15000);
+    check('[p15] multi-touch: move stick + look drag + FIRE held at once (3 independent pointers tracked)', mtOk);
+    await touch.end(3);
+    const relOk = await p15Wf(page, () => { const G = window.__G; const d = G.modules.input.getDebug().touch; const st = G.modules.input.state; return st.touchFire === false && d.fireId === -1 && d.moveId >= 0 && d.lookId >= 0 && st.moveZ > 0.5; }, null, 12000);
+    check('[p15] lifting only the FIRE finger stops firing while stick + look fingers stay held', relOk);
+    yaw0 = (await p15Snap(page)).yaw;
+    await touch.move(2, 620, 140); await sleep(70); await touch.move(2, 650, 140); await sleep(100); await touch.move(2, 650, 140);
+    const keepOk = await p15Wf(page, (y) => window.__G.modules.player.yaw < y - 0.5, yaw0, 15000);
+    check('[p15] the remaining look finger keeps steering after FIRE is released', keepOk);
+    await touch.end(1); await touch.end(2);
+    const zeroOk = await p15Wf(page, () => { const G = window.__G; const d = G.modules.input.getDebug(); return G.modules.input.state.moveZ === 0 && G.modules.input.state.touchFire === false && d.touch.moveId === -1 && d.touch.lookId === -1; }, null, 12000);
+    check('[p15] all fingers up → movement + look inputs zero', zeroOk);
+
+    // ——— FIRE: quick tap, hold = continuous fire, hold + drag = fire AND steer ———
+    await ev(() => { window.__G.modules.player.teleport(8, 0, 44, 0, 0); });
+    await sleep(300);
+    s = await p15Snap(page); let shots0 = s.shots;
+    await touch.tap(fx, fy, 1, 40);
+    const tapShot = await p15Wf(page, (n) => window.__G.modules.weapon.getDebug().shotsFired > n, shots0, 15000);
+    const tapRel = await p15Wf(page, () => { const st = window.__G.modules.input.state; return st.fire === false && st.touchFire === false; }, null, 12000);
+    check('[p15] FIRE quick tap fires ≥ 1 shot (fire latch) and releases cleanly', tapShot && tapRel, JSON.stringify({ tapShot, tapRel, shots0 }));
+    await sleep(300);
+    s = await p15Snap(page); shots0 = s.shots; yaw0 = s.yaw; const pitch0b = s.pitch;
+    await touch.start(1, fx, fy);
+    const fireDown = await p15Wf(page, () => { const st = window.__G.modules.input.state; return st.fire === true && st.touchFire === true; }, null, 12000);
+    const heldShots = await p15Wf(page, (n) => window.__G.modules.weapon.getDebug().shotsFired >= n + 4, shots0, 25000);
+    check('[p15] holding FIRE → continuous automatic fire (≥ 4 shots)', fireDown && heldShots, JSON.stringify({ fireDown, heldShots }));
+    const shotsMid = (await p15Snap(page)).shots;
+    // drag the captured finger 45 px left (leaves the button bounds — only pointer capture keeps delivering deltas) and 12 px up
+    for (let i = 1; i <= 3; i++) { await touch.move(1, fx - 15 * i, fy); await sleep(90); }
+    await touch.move(1, fx - 45, fy);
+    const dxSeen = await p15Wf(page, () => window.__G.modules.input.getDebug().touch.fireDragX <= -45, null, 15000);
+    await touch.move(1, fx - 45, fy - 6); await sleep(90);
+    await touch.move(1, fx - 45, fy - 12);
+    const dySeen = await p15Wf(page, () => window.__G.modules.input.getDebug().touch.fireDragY <= -12, null, 15000);
+    await touch.move(1, fx - 45, fy - 12); await sleep(80);
+    const dragFire = await p15Wf(page, (n) => window.__G.modules.weapon.getDebug().shotsFired >= n + 3, shotsMid, 25000);
+    s = await p15Snap(page);
+    const dyaw = s.yaw - yaw0, dpitch = s.pitch - pitch0b;
+    check('[p15] 按住 FIRE 同时拖拽手指：keeps firing (≥ 3 more shots) AND steers the view — yaw +≈0.405 (45 px left × 0.010 × 0.9), pitch up for 12 px', dxSeen && dySeen && dragFire && s.fire === true && Math.abs(dyaw - 0.405) < 0.1 && dpitch > 0.09 && dpitch < 0.55, JSON.stringify({ dxSeen, dySeen, dragFire, fire: s.fire, dyaw, dpitch, drag: [s.td.fireDragX, s.td.fireDragY] }));
+    check('[p15] FIRE button highlighted (.on) while held; captured drag deltas recorded by input (fireDragX −45, fireDragY −12 — finger left the button)', s.ui.touchCls.fire === true && Math.abs(s.td.fireDragX + 45) <= 1.5 && Math.abs(s.td.fireDragY + 12) <= 1.5, JSON.stringify(s.td));
+    await touch.end(1);
+    const stop1 = await p15Wf(page, () => { const G = window.__G; const st = G.modules.input.state; return st.fire === false && st.touchFire === false && G.modules.hud.getDebug().touchCls.fire === false; }, null, 12000);
+    const shotsAfter = (await p15Snap(page)).shots;
+    await sleep(900);
+    const shotsLater = (await p15Snap(page)).shots;
+    check('[p15] releasing FIRE stops firing at once (button un-highlights, no shots after release)', stop1 && shotsLater === shotsAfter, JSON.stringify({ stop1, shotsAfter, shotsLater }));
+
+    // ——— ADS: tap to toggle on, fine aim (slow look + FIRE drag), tap again / reload / melee / sprint push exit ———
+    await sleep(400);
+    const ra = await p15Rect(page, '.tbtn.ads');
+    await touch.tap(ra.cx, ra.cy, 1, 50);
+    const adsOn = await p15Wf(page, () => window.__G.modules.input.state.touchAds === true, null, 10000);
+    const adsPull = await p15Wf(page, () => window.__G.modules.weapon.ads > 0.8 && window.__G.modules.hud.getDebug().touchCls.ads === true && window.__G.modules.input.state.ads === true, null, 25000);
+    check('[p15] ADS 点按切换开镜：tap once → ON (touchAds/ads true, button highlighted .on, weapon.ads > 0.8)', adsOn && adsPull, JSON.stringify({ adsOn, adsPull }));
+    s = await p15Snap(page); yaw0 = s.yaw;
+    await touch.start(1, 580, 180); await touch.move(1, 593, 180); await sleep(70); await touch.move(1, 606, 180); await sleep(70); await touch.move(1, 620, 180); await sleep(100); await touch.move(1, 620, 180);
+    const slowOk = await p15Wf(page, (y) => Math.abs(window.__G.modules.player.yaw - y + 0.248) < 0.045, yaw0, 15000);
+    await touch.end(1);
+    check('[p15] ADS on: right-half drag is fine-aimed with ADS slowdown (40 px → −0.248 rad = 0.62×); still aiming after', slowOk && (await p15Snap(page)).touchAds === true, JSON.stringify({ yaw0, yaw: (await p15Snap(page)).yaw }));
+    s = await p15Snap(page); yaw0 = s.yaw; shots0 = s.shots;
+    await touch.start(1, fx, fy);
+    await p15Wf(page, () => window.__G.modules.input.state.fire === true, null, 10000);
+    await touch.move(1, fx - 15, fy); await sleep(90); await touch.move(1, fx - 30, fy);
+    const adsDrag = await p15Wf(page, (y) => { const G = window.__G; return Math.abs((G.modules.player.yaw - y) - 0.167) < 0.07 && G.modules.input.state.fire === true && G.modules.input.state.touchAds === true; }, yaw0, 20000);
+    const adsFire = await p15Wf(page, (n) => window.__G.modules.weapon.getDebug().shotsFired >= n + 2, shots0, 25000);
+    await touch.move(1, fx - 30, fy); await sleep(100);
+    s = await p15Snap(page);
+    check('[p15] ADS stays on while firing; FIRE drag steers with ADS slowdown (30 px → +0.167 rad) and keeps firing', adsFire && adsDrag && s.touchAds === true && s.fire === true && Math.abs((s.yaw - yaw0) - 0.167) < 0.09, JSON.stringify({ adsFire, adsDrag, ta: s.touchAds, fire: s.fire, dyaw: s.yaw - yaw0 }));
+    await touch.end(1);
+    await p15Wf(page, () => window.__G.modules.input.state.fire === false, null, 10000);
+    await sleep(300);
+    await touch.tap(ra.cx, ra.cy, 1, 50);
+    const offOk = await p15Wf(page, () => { const G = window.__G; return G.modules.input.state.touchAds === false && G.modules.weapon.ads < 0.15 && G.modules.hud.getDebug().touchCls.ads === false; }, null, 25000);
+    check('[p15] ADS 再点退出：tapping the highlighted button again exits aim (touchAds false, button .on removed, weapon.ads → 0)', offOk);
+    await sleep(300);
+    await touch.tap(ra.cx, ra.cy, 1, 50);
+    await p15Wf(page, () => window.__G.modules.input.state.touchAds === true, null, 10000);
+    await p15Wf(page, () => window.__G.modules.weapon.ads > 0.8, null, 25000);
+    const rr = await p15Rect(page, '.tbtn.reload');
+    await touch.tap(rr.cx, rr.cy, 1, 50);
+    const rlAds = await p15Wf(page, () => { const G = window.__G; return G.modules.input.state.touchAds === false && G.modules.weapon.state === 'reloading' && G.modules.hud.getDebug().touchCls.reload === true && G.modules.hud.getDebug().touchCls.ads === false; }, null, 15000);
+    const rlClose = await p15Wf(page, () => window.__G.modules.weapon.ads < 0.15, null, 25000);
+    check('[p15] 换弹 exits ADS: reload tap clears touchAds (ADS un-highlights, weapon.ads closes) and starts reloading (R highlighted)', rlAds && rlClose, JSON.stringify({ rlAds, rlClose }));
+    const rlDone = await p15Wf(page, () => { const W = window.__G.modules.weapon; return W.state === 'idle' && W.ammo === 30 && window.__G.modules.hud.getDebug().touchCls.reload === false; }, null, 45000);
+    check('[p15] reload completes on touch: ammo 30, weapon idle, R button un-highlights', rlDone, JSON.stringify(await p15Snap(page).then((x) => ({ wstate: x.wstate, ammo: x.ammo }))));
+    await sleep(300);
+    await touch.tap(ra.cx, ra.cy, 1, 50);
+    await p15Wf(page, () => window.__G.modules.input.state.touchAds === true, null, 10000);
+    const rm = await p15Rect(page, '.tbtn.melee');
+    await touch.tap(rm.cx, rm.cy, 1, 50);
+    const mlAds = await p15Wf(page, () => { const G = window.__G; return G.modules.input.state.touchAds === false && G.modules.weapon.state === 'melee'; }, null, 15000);
+    const mlIdle = await p15Wf(page, () => window.__G.modules.weapon.state === 'idle', null, 25000);
+    check('[p15] 近战 exits ADS: melee tap clears touchAds and starts the butt-strike (melee → idle)', mlAds && mlIdle, JSON.stringify({ mlAds, mlIdle }));
+    await sleep(300);
+    await touch.tap(ra.cx, ra.cy, 1, 50);
+    await p15Wf(page, () => window.__G.modules.input.state.touchAds === true, null, 10000);
+    await touch.start(1, st0.x, st0.y); await touch.move(1, st0.x, st0.y - 25); await sleep(70); await touch.move(1, st0.x, st0.y - 70);
+    const spAds = await p15Wf(page, () => { const G = window.__G; const st = G.modules.input.state; return st.touchAds === false && st.sprint === true && G.modules.hud.getDebug().touchCls.ads === false; }, null, 15000);
+    const spClose = await p15Wf(page, () => window.__G.modules.weapon.ads < 0.15, null, 25000);
+    check('[p15] 推满冲刺 exits ADS: pushing the stick full turns ADS off and sprints (weapon.ads closes)', spAds && spClose, JSON.stringify({ spAds, spClose }));
+    await touch.end(1);
+    await p15Wf(page, () => { const st = window.__G.modules.input.state; return st.sprint === false && st.moveZ === 0; }, null, 12000);
+
+    // ——— JUMP / CROUCH / INTERACT ———
+    const rj = await p15Rect(page, '.tbtn.jump');
+    await touch.tap(rj.cx, rj.cy, 1, 50);
+    const jumpOk = await p15Wf(page, () => window.__G.modules.player.pos[1] > 0.25, null, 15000);
+    const landOk = await p15Wf(page, () => { const P = window.__G.modules.player; return P.pos[1] < 0.05 && P.grounded === true; }, null, 25000);
+    check('[p15] JUMP tap: one-shot jump (leaves the ground, lands again)', jumpOk && landOk, JSON.stringify({ jumpOk, landOk }));
+    const rc2 = await p15Rect(page, '.tbtn.crouch');
+    await touch.tap(rc2.cx, rc2.cy, 1, 50);
+    const crOn = await p15Wf(page, () => window.__G.modules.input.state.crouch === true && window.__G.modules.hud.getDebug().touchCls.crouch === true, null, 12000);
+    await touch.tap(rc2.cx, rc2.cy, 1, 50);
+    const crOff = await p15Wf(page, () => window.__G.modules.input.state.crouch === false && window.__G.modules.hud.getDebug().touchCls.crouch === false, null, 12000);
+    check('[p15] CROUCH tap toggles: ON (highlighted) → tap again → OFF', crOn && crOff, JSON.stringify({ crOn, crOff }));
+    const ri = await p15Rect(page, '.tbtn.interact');
+    await touch.start(1, ri.cx, ri.cy);
+    const itOn = await p15Wf(page, () => { const G = window.__G; const d = G.modules.input.getDebug(); return G.modules.input.state.interact === true && d.virtualKeys.includes('KeyE') && G.modules.hud.getDebug().touchCls.interact === true; }, null, 12000);
+    await touch.end(1);
+    const itOff = await p15Wf(page, () => { const G = window.__G; return G.modules.input.state.interact === false && !G.modules.input.getDebug().virtualKeys.includes('KeyE') && G.modules.hud.getDebug().touchCls.interact === false; }, null, 12000);
+    check('[p15] E (交互) hold: virtual KeyE held while pressed (highlighted), released on lift', itOn && itOff, JSON.stringify({ itOn, itOff }));
+
+    // ——— pointercancel resets E hold + stick ———
+    await touch.start(1, ri.cx, ri.cy);
+    await p15Wf(page, () => window.__G.modules.input.state.interact === true, null, 12000);
+    await touch.start(2, st0.x, st0.y); await touch.move(2, st0.x, st0.y - 50);
+    await p15Wf(page, () => window.__G.modules.input.state.moveZ > 0.5, null, 12000);
+    await touch.cancel();
+    const pcOk = await p15Wf(page, () => { const G = window.__G; const d = G.modules.input.getDebug(); const st = G.modules.input.state; return st.interact === false && d.virtualKeys.length === 0 && d.touch.moveId === -1 && d.touch.lookId === -1 && st.moveZ === 0; }, null, 12000);
+    check('[p15] touchcancel → KeyE hold + stick reset (nothing sticks, cancel counter ≥ 1)', pcOk && (await ev(() => window.__G.modules.input.getDebug().touch.cancels)) >= 1);
+    await sleep(200);
+
+    // ——— visibilitychange resets E hold, FIRE latch, ADS toggle ———
+    await touch.tap(ra.cx, ra.cy, 1, 50);
+    await p15Wf(page, () => window.__G.modules.input.state.touchAds === true, null, 10000);
+    await touch.start(1, ri.cx, ri.cy);
+    await p15Wf(page, () => window.__G.modules.input.state.interact === true, null, 12000);
+    await touch.start(2, fx, fy);
+    await p15Wf(page, () => window.__G.modules.input.state.touchFire === true, null, 12000);
+    await ev(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+    const visHide = await p15Wf(page, () => { const G = window.__G; const d = G.modules.input.getDebug(); const st = G.modules.input.state; return st.paused === true && st.pauseReason === 'hidden' && st.interact === false && st.touchFire === false && st.fire === false && st.touchAds === false && d.virtualKeys.length === 0 && d.touch.fireId === -1; }, null, 15000);
+    check('[p15] visibilitychange(hidden) → paused(hidden); KeyE hold, FIRE latch, stick/look, ADS toggle all reset', visHide);
+    await touch.endAll();
+    await ev(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+    const visShow = await p15Wf(page, () => window.__G.modules.input.state.paused === false && window.__G.modules.hud.getDebug().touch === true, null, 25000);
+    check('[p15] visible again → auto-resumed and the touch overlay returns', visShow);
+    await sleep(250);
+
+    // ——— pause button, pause layout, pause resets held E + FIRE ———
+    const rp = await p15Rect(page, '.tbtn.pause');
+    await touch.tap(rp.cx, rp.cy, 1, 50);
+    const pOn = await p15Wf(page, () => { const G = window.__G; const u = G.modules.hud.getDebug(); return G.modules.input.state.paused === true && G.modules.input.state.pauseReason === 'manual' && u.pauseVisible === true && u.touch === false; }, null, 15000);
+    check('[p15] Ⅱ pause button → manual pause menu, touch overlay hidden', pOn);
+    const pr = await ev(() => { const out = {}; for (const s of ['#pause .box', '#btn-resume', '#btn-pause-restart', '#btn-fs-pause']) { const e = document.querySelector(s); const r = e.getBoundingClientRect(); out[s] = { x: r.left, y: r.top, r: r.right, b: r.bottom, h: r.height, w: r.width }; } out.thint = getComputedStyle(document.querySelector('#pause .touch-hint')).display; out.hint = getComputedStyle(document.querySelector('#pause .hint')).display; return out; });
+    check('[p15] pause panel fits 844×390: 继续行动 / 重新接入 / 全屏 ≥ 40 px tall; touch hint shown instead of the desktop hint', pr['#pause .box'].y >= 0 && pr['#pause .box'].b <= 390 && pr['#btn-resume'].h >= 40 && pr['#btn-pause-restart'].h >= 40 && pr['#btn-fs-pause'].h >= 40 && pr.thint !== 'none' && pr.hint === 'none', JSON.stringify(pr));
+    const rres = await p15Rect(page, '#btn-resume');
+    await touch.tap(rres.cx, rres.cy, 1, 50);
+    const rOk = await p15Wf(page, () => { const G = window.__G; const u = G.modules.hud.getDebug(); return G.modules.input.state.paused === false && u.touch === true; }, null, 25000);
+    check('[p15] 继续行动 tap resumes; touch overlay back', rOk);
+    await sleep(200);
+    await touch.start(1, ri.cx, ri.cy);
+    await p15Wf(page, () => window.__G.modules.input.state.interact === true, null, 12000);
+    await touch.start(2, fx, fy);
+    await p15Wf(page, () => window.__G.modules.input.state.touchFire === true, null, 12000);
+    await ev(() => window.__G.modules.input.setPaused(true, 'manual'));
+    const prst = await p15Wf(page, () => { const G = window.__G; const d = G.modules.input.getDebug(); const st = G.modules.input.state; return st.paused === true && st.interact === false && st.touchFire === false && st.fire === false && d.virtualKeys.length === 0 && d.touch.fireId === -1 && d.touch.moveId === -1; }, null, 15000);
+    check('[p15] pausing while holding E + FIRE forcibly resets the KeyE hold and the FIRE latch', prst);
+    await touch.endAll();
+    await ev(() => window.__G.modules.input.setPaused(false));
+    await p15Wf(page, () => window.__G.modules.input.state.paused === false && window.__G.modules.hud.getDebug().touch === true, null, 25000);
+    await sleep(250);
+
+    // ——— rotate: orient pause + auto-resume ONLY for reason "orient"; manual pause stays paused ———
+    await page.setViewportSize({ width: 390, height: 844 });
+    const port = await p15Wf(page, () => { const G = window.__G; const u = G.modules.hud.getDebug(); return innerWidth === 390 && innerHeight === 844 && u.rotateHidden === false && G.modules.input.state.paused === true && G.modules.input.state.pauseReason === 'orient'; }, null, 25000);
+    check('[p15] rotate to portrait while playing → rotate-to-landscape overlay + auto-pause with pauseReason "orient"', port);
+    await sleep(700);
+    await page.screenshot({ path: path.join(OUT, 'p15-mobile-portrait-rotate.png'), timeout: 150000 });
+    check('[p15] rotate overlay screenshot saved → verify-out/p15-mobile-portrait-rotate.png', fs.existsSync(path.join(OUT, 'p15-mobile-portrait-rotate.png')));
+    await page.setViewportSize(MOBILE_VP);
+    const back = await p15Wf(page, () => { const G = window.__G; const u = G.modules.hud.getDebug(); return innerWidth === 844 && u.rotateHidden === true && G.modules.input.state.paused === false && u.touch === true; }, null, 30000);
+    check('[p15] rotate back to landscape → overlay hidden and auto-resumed (pauseReason was "orient")', back);
+    await sleep(300);
+    await touch.tap(rp.cx, rp.cy, 1, 50);
+    const mp = await p15Wf(page, () => window.__G.modules.input.state.paused === true && window.__G.modules.input.state.pauseReason === 'manual', null, 15000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await p15Wf(page, () => window.__G.modules.hud.getDebug().rotateHidden === false && innerWidth === 390, null, 25000);
+    await sleep(600);
+    const still1 = await ev(() => ({ paused: window.__G.modules.input.state.paused, reason: window.__G.modules.input.state.pauseReason }));
+    await page.setViewportSize(MOBILE_VP);
+    await p15Wf(page, () => window.__G.modules.hud.getDebug().rotateHidden === true && innerWidth === 844, null, 25000);
+    await sleep(900);
+    const still2 = await ev(() => ({ paused: window.__G.modules.input.state.paused, reason: window.__G.modules.input.state.pauseReason, ui: window.__G.modules.hud.getDebug() }));
+    check('[p15] manual pause → portrait → back to landscape: stays paused (only "orient" pauses auto-resume); pause menu visible', mp && still1.paused === true && still1.reason === 'manual' && still2.paused === true && still2.reason === 'manual' && still2.ui.pauseVisible === true && still2.ui.rotateHidden === true, JSON.stringify({ mp, still1, still2: { p: still2.paused, r: still2.reason, pv: still2.ui.pauseVisible } }));
+
+    // ——— fullscreen buttons in the pause menu ———
+    const rfs = await p15Rect(page, '#btn-fs-pause');
+    await touch.tap(rfs.cx, rfs.cy, 1, 50);
+    const fsOn = await p15Wf(page, () => window.__G.modules.hud.getDebug().fullscreen.active === true && document.getElementById('btn-fs-pause').textContent === '退出全屏', null, 15000);
+    await sleep(250);
+    const rfs2 = await p15Rect(page, '#btn-fs-pause');
+    await touch.tap(rfs2.cx, rfs2.cy, 1, 50);
+    const fsOff = await p15Wf(page, () => window.__G.modules.hud.getDebug().fullscreen.active === false && document.getElementById('btn-fs-pause').textContent === '全屏', null, 15000);
+    check('[p15] pause menu 全屏 button: tap enters fullscreen (label → 退出全屏), tap again exits (label → 全屏)', fsOn && fsOff, JSON.stringify({ fsOn, fsOff }));
+    const rres2 = await p15Rect(page, '#btn-resume');
+    await touch.tap(rres2.cx, rres2.cy, 1, 50);
+    await p15Wf(page, () => window.__G.modules.input.state.paused === false && window.__G.modules.hud.getDebug().touch === true, null, 25000);
+    await sleep(250);
+
+    // ——— three fingers together: run + look + FIRE ———
+    await ev(() => { window.__G.modules.player.teleport(8, 0, 44, 0, 0); });
+    await sleep(250);
+    s = await p15Snap(page); shots0 = s.shots; yaw0 = s.yaw; const pos0 = s.pos;
+    await touch.start(1, st0.x, st0.y); await touch.move(1, st0.x, st0.y - 45);
+    await p15Wf(page, () => window.__G.modules.input.state.moveZ > 0.5, null, 12000);
+    await touch.start(2, 554, 140);
+    for (let i = 1; i <= 3; i++) { await touch.move(2, 554 + 15 * i, 140); await sleep(80); }
+    await touch.move(2, 604, 140); await sleep(80);
+    await touch.start(3, fx, fy);
+    const combo = await p15Wf(page, (n) => window.__G.modules.weapon.getDebug().shotsFired >= n + 4, shots0, 30000);
+    s = await p15Snap(page);
+    const moved = Math.hypot(s.pos[0] - pos0[0], s.pos[2] - pos0[2]);
+    check('[p15] three fingers: running + dragging look + holding FIRE → moves, turns ≈ −0.5 rad and fires continuously', combo && moved > 0.5 && Math.abs(s.yaw - yaw0) > 0.3 && s.fire === true && s.shots - shots0 >= 4, JSON.stringify({ combo, moved, dyaw: s.yaw - yaw0, shots: s.shots - shots0 }));
+    await touch.endAll();
+    check('[p15] release all fingers → idle (fire off, movement zero)', await p15Wf(page, () => { const st = window.__G.modules.input.state; return st.fire === false && st.moveZ === 0; }, null, 12000));
+    await ev(() => { clearInterval(window.__healIv); });
+    assertNet(net, consoleErrors, base);
+    await ctx.close();
+  }
+
   // ——————————————————————————————————————————————————————————————
   // 10) DIST SMOKE — explicit acceptance run against the shipped single-file bundle
   // ——————————————————————————————————————————————————————————————
@@ -2921,6 +3336,38 @@ async function main() {
     check('[dist] ?bench=1&benchdur=3: __fatal === null & __errors.length === 0', r.fatal === null && r.errors.length === 0, JSON.stringify(r.errors).slice(0, 300));
     check('[dist] ?bench=1&benchdur=3: samples collected + overlay DONE', r.bench.samples > 5 && r.bench.avgMs > 0 && /DONE/.test(r.overlayText), JSON.stringify({ samples: r.bench.samples, avg: r.bench.avgMs }));
     check('[dist] ?bench=1&benchdur=3: draws/tris recorded in result', r.bench.calls > 0 && r.bench.tris > 0, JSON.stringify({ calls: r.bench.calls, tris: r.bench.tris }));
+    assertNet(net, consoleErrors, base);
+    await ctx.close();
+  }
+
+  {
+    const { ctx, page, consoleErrors, net } = await openCase('dist-smoke-4 mobile landscape', '?autostart=1&q=low', { timeout: 360000, ...mobileCtxOpts });
+    const cdp = await ctx.newCDPSession(page);
+    const touch = p15Touch(cdp);
+    await p15Wf(page, () => { const G = window.__G; return G && G.modules.game.state === 'roam' && G.modules.hud.getDebug().touch === true; }, null, 30000);
+    await page.evaluate(() => { const G = window.__G; G.modules.enemies.ceaseFire(); G.modules.enemies.armAmbient(false); G.modules.enemies.reset(); });
+    const a = await page.evaluate(() => { const G = window.__G; const q = G.quality; const u = G.modules.hud.getDebug(); const cv = document.getElementById('gl'); return { ready: window.__ready, fatal: window.__fatal, errors: window.__errors.length, state: G.modules.game.state, q: q.name, qtouch: q.touch, dprCap: q.dprCap, pixelCap: q.pixelCap, touchUi: document.getElementById('ui-root').classList.contains('touch-ui'), uiTouch: u.touch, rotateHidden: u.rotateHidden, cv: [cv.width, cv.height, cv.style.width, cv.style.height], buttons: document.querySelectorAll('#touch .tbtn').length, inner: [innerWidth, innerHeight] }; });
+    check('[dist] mobile landscape (?autostart&q=low, Android UA 844×390@2x): bundle boots into roam with the touch layout, 0 errors', a.ready === true && a.fatal === null && a.errors === 0 && a.state === 'roam' && a.q === 'low' && a.qtouch === true && a.touchUi === true && a.uiTouch === true && a.rotateHidden === true, JSON.stringify(a));
+    check('[dist] mobile landscape: quality auto-fit (DPR cap 1.5, low pixel budget 800k), 8 touch buttons, canvas pinned to the visual viewport', a.dprCap === 1.5 && a.pixelCap === 800000 && a.buttons === 8 && a.inner[0] === 844 && a.inner[1] === 390 && a.cv[2] === '844px' && a.cv[3] === '390px' && a.cv[0] / 844 <= 1.5, JSON.stringify(a));
+    const rf = await p15Rect(page, '.tbtn.fire'); const ra2 = await p15Rect(page, '.tbtn.ads');
+    const s0 = await page.evaluate(() => ({ shots: window.__G.modules.weapon.getDebug().shotsFired, yaw: window.__G.modules.player.yaw }));
+    await touch.start(1, rf.cx, rf.cy);
+    const fireOn = await p15Wf(page, () => { const st = window.__G.modules.input.state; return st.fire === true && st.touchFire === true; }, null, 15000);
+    const fired = await p15Wf(page, (n) => window.__G.modules.weapon.getDebug().shotsFired >= n + 2, s0.shots, 30000);
+    await touch.move(1, rf.cx - 20, rf.cy); await sleep(90); await touch.move(1, rf.cx - 40, rf.cy); await sleep(150); await touch.move(1, rf.cx - 40, rf.cy);
+    const dragOk = await p15Wf(page, (y) => window.__G.modules.player.yaw > y + 0.2, s0.yaw, 20000);
+    await touch.end(1);
+    const fireOff = await p15Wf(page, () => window.__G.modules.input.state.fire === false && window.__G.modules.input.state.touchFire === false, null, 15000);
+    check('[dist] mobile touch baseline: hold FIRE → fires, dragging the held FIRE finger steers the view (yaw changes), release stops firing', fireOn && fired && dragOk && fireOff, JSON.stringify({ fireOn, fired, dragOk, fireOff }));
+    const y1 = await page.evaluate(() => window.__G.modules.player.yaw);
+    await touch.start(2, 560, 150); await touch.move(2, 600, 150); await sleep(120); await touch.move(2, 600, 150);
+    const lookOk = await p15Wf(page, (y) => window.__G.modules.player.yaw < y - 0.3, y1, 20000);
+    await touch.end(2);
+    await touch.tap(ra2.cx, ra2.cy, 1, 50);
+    const adsOk = await p15Wf(page, () => window.__G.modules.input.state.touchAds === true && window.__G.modules.hud.getDebug().touchCls.ads === true, null, 15000);
+    check('[dist] mobile touch baseline: right-half look drag turns the view; tapping ADS toggles aim on (button highlighted)', lookOk && adsOk, JSON.stringify({ lookOk, adsOk }));
+    await page.screenshot({ path: path.join(OUT, 'dist-smoke-mobile.png'), timeout: 150000 });
+    check('[dist] mobile smoke screenshot saved → verify-out/dist-smoke-mobile.png', fs.existsSync(path.join(OUT, 'dist-smoke-mobile.png')));
     assertNet(net, consoleErrors, base);
     await ctx.close();
   }

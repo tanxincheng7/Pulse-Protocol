@@ -10,13 +10,21 @@ const DRAG_SENS = 0.0040;       // rad per pixel (fallback hold-drag)
 const KEY_TURN_RATE = 2.3;      // rad/s (Arrow / IJKL turn)
 const PAD_LOOK_RATE = 2.6;      // rad/s at full stick
 const PAD_DEAD = 0.16;
+// ——— Phase 12 touch tuning ———
+const TOUCH_LOOK_SENS = 0.0100;   // rad per CSS px finger drag (≈0.57°/px → half-screen swipe ≈ 100°)
+const TOUCH_FIRE_LOOK = 0.9;      // dragging on the held FIRE button: slightly finer tracking while firing
+const TOUCH_ADS_SLOW = 0.62;      // look slowdown while aiming (ADS toggled on)
+const TOUCH_FIRE_LATCH = 0.07;    // s: a quick tap keeps fire asserted long enough for ≥ 1 shot (600 RPM)
+const TOUCH_STICK_DEAD = 0.10;    // radial dead-zone of the floating move stick
+const TOUCH_ZONE_SPLIT = 0.46;    // left 46 % of the width = move zone, right 54 % = look zone
 
 export function create(G) {
   const canvas = document.getElementById('gl') || document.querySelector('canvas');
   const keys = new Set();
   const pending = { lookX: 0, lookY: 0, jump: false, reload: false, melee: false };
   const mouse = { b0: false, b1: false, b2: false, lastX: 0, lastY: 0, dragging: false, dragBtn: -1 };
-  const touch = { moveId: -1, lookId: -1, ox: 0, oy: 0, mx: 0, my: 0, lx: 0, ly: 0, fire: false, ads: false };
+  const touch = { moveId: -1, lookId: -1, ox: 0, oy: 0, mx: 0, my: 0, lx: 0, ly: 0, fire: false, ads: false, vx: 0, vy: 0, mag: 0, sprint: false, radius: 56 };
+  let fireTouchId = -1, touchFireHeld = false, touchFireLatchT = 0, fireDragX = 0, fireDragY = 0;
   const padPrev = { jump: false, pause: false, reload: false, melee: false };
   let lockPending = false, lockTimer = 0, lockFailed = false, disposed = false;
   let lockFrames = 0;          // pointer-lock settle: ignore the first 2 mouse-move frames after locking (spurious jump)
@@ -40,8 +48,25 @@ export function create(G) {
   const isEditable = (t) => !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable));
 
   function setPause(p, reason) {
-    if (p && !state.paused) { state.paused = true; state.pauseReason = reason || 'manual'; }
-    else if (!p && state.paused) { state.paused = false; state.pauseReason = null; }
+    if (p && !state.paused) {
+      state.paused = true; state.pauseReason = reason || 'manual';
+      // Phase 12: pausing always drops held touch state (E hold, FIRE latch, stick, look, ADS toggle) — nothing sticks
+      resetTouchState(); virtualKeys.clear(); pending.jump = pending.reload = pending.melee = false;
+    } else if (!p && state.paused) { state.paused = false; state.pauseReason = null; }
+  }
+  function resetTouchState() {
+    touch.moveId = -1; touch.lookId = -1; touch.mx = 0; touch.my = 0; touch.vx = 0; touch.vy = 0; touch.mag = 0; touch.sprint = false;
+    touch.fire = false; touch.ads = false;
+    fireTouchId = -1; touchFireHeld = false; touchFireLatchT = 0; fireDragX = 0; fireDragY = 0;
+    state.touchFire = false; state.touchAds = false;
+    pending.lookX = 0; pending.lookY = 0;
+  }
+  function touchLook(dx, dy, scale = 1) {
+    if (!dx && !dy) return;
+    const adsK = (state.touchAds || state.ads) ? TOUCH_ADS_SLOW : 1;
+    const k = TOUCH_LOOK_SENS * sensMult * adsK * scale;
+    pending.lookX += dx * k;
+    pending.lookY += dy * k;
   }
 
   // ——— keyboard ———
@@ -149,33 +174,138 @@ export function create(G) {
   }
   function onContextMenu(e) { if (e.target === canvas || (e.target && e.target.closest && e.target.closest('#gl'))) e.preventDefault(); }
 
-  // ——— touch (left half = floating move stick, right half = drag look) ———
-  function onPointerDown(e) {
-    if (e.pointerType !== 'touch' || disposed) return;
+  // ——— touch (Phase 12): left 46 % = floating move stick, right side = drag-look, plus the touch-HUD button API ———
+  // Phase 12b (real-device fix): some mobile browsers deliver touch PointerEvents with clientX/clientY = 0 (and there
+  // are WebViews where touch pointers are unusable). The gameplay touch path is therefore driven exclusively by
+  // Touch Events: clientX/clientY on Touch objects are reliable on every mobile browser, `Touch.identifier` names the
+  // finger, and touched elements keep receiving touchmove after the finger slides off (implicit capture → FIRE drag).
+  // Touch-type PointerEvents are not listened to at all, so a degenerate pointer stream can never hijack the input.
+  const touchDbg = { starts: 0, moves: 0, ends: 0, cancels: 0, log: [] };
+  function tlog(type, id, x, y) {
+    touchDbg.log.push({ t: type, id: id | 0, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 });
+    if (touchDbg.log.length > 12) touchDbg.log.shift();
+  }
+  function txy(t) {
+    // clientX/clientY first; if a browser zeroes them, fall back to page coords (the page never scrolls)
+    let x = t.clientX, y = t.clientY;
+    if (!x && !y && (t.pageX || t.pageY)) { x = t.pageX - (window.scrollX || 0); y = t.pageY - (window.scrollY || 0); }
+    return [Number.isFinite(x) ? x : 0, Number.isFinite(y) ? y : 0];
+  }
+  function touchBlockedTarget(e) {
+    const t = e.target;
+    return !!(t && t.closest && t.closest('button, a, input, select, textarea, .panel, #pause, #title, #debrief, #touch .tbtn, #rotate-hint, #bench-overlay'));
+  }
+  function onTouchStart(e) {
+    if (disposed) return;
     state.touch = true;
-    const half = window.innerWidth * 0.5;
-    if (e.clientX < half && touch.moveId < 0) {
-      touch.moveId = e.pointerId; touch.ox = e.clientX; touch.oy = e.clientY; touch.mx = 0; touch.my = 0;
-    } else if (touch.lookId < 0) {
-      touch.lookId = e.pointerId; touch.lx = e.clientX; touch.ly = e.clientY;
+    if (touchBlockedTarget(e)) return;            // UI buttons / panels keep their native taps & clicks (no preventDefault here)
+    if (state.paused || suppressed) return;
+    if (e.cancelable) e.preventDefault();         // stop scroll / zoom / synthetic mouse events for gameplay touches
+    const W = window.innerWidth || 640, H = window.innerHeight || 360;
+    const ct = e.changedTouches;
+    for (let i = 0; i < ct.length; i++) {
+      const t = ct[i];
+      const id = t.identifier;
+      const xy = txy(t);
+      if (xy[0] < W * TOUCH_ZONE_SPLIT && touch.moveId < 0) {
+        touch.moveId = id; touch.ox = xy[0]; touch.oy = xy[1];
+        touch.mx = 0; touch.my = 0; touch.vx = 0; touch.vy = 0; touch.mag = 0; touch.sprint = false;
+        touch.radius = Math.max(40, Math.min(64, Math.min(W, H) * 0.15));
+      } else if (touch.lookId < 0) {
+        touch.lookId = id; touch.lx = xy[0]; touch.ly = xy[1];
+      }
+      touchDbg.starts++; tlog('start', id, xy[0], xy[1]);
     }
   }
-  function onPointerMove(e) {
-    if (e.pointerType !== 'touch' || disposed) return;
-    if (e.pointerId === touch.moveId) {
-      const max = 56;
-      touch.mx = Math.max(-1, Math.min(1, (e.clientX - touch.ox) / max));
-      touch.my = Math.max(-1, Math.min(1, -(e.clientY - touch.oy) / max));
-    } else if (e.pointerId === touch.lookId) {
-      pending.lookX += (e.clientX - touch.lx) * DRAG_SENS * sensMult;
-      pending.lookY += (e.clientY - touch.ly) * DRAG_SENS * sensMult;
-      touch.lx = e.clientX; touch.ly = e.clientY;
+  function onTouchMove(e) {
+    if (disposed) return;
+    if ((touch.moveId >= 0 || touch.lookId >= 0) && e.cancelable) e.preventDefault();
+    const ct = e.changedTouches;
+    for (let i = 0; i < ct.length; i++) {
+      const t = ct[i];
+      const id = t.identifier;
+      const xy = txy(t);
+      if (id === touch.moveId) {
+        const max = touch.radius || 56;
+        const vx = (xy[0] - touch.ox) / max;
+        const vy = -(xy[1] - touch.oy) / max;     // screen up = forward
+        const l = Math.hypot(vx, vy);
+        const cl = l > 1 ? 1 / l : 1;
+        touch.vx = vx * cl; touch.vy = vy * cl;   // raw clamped vector (joystick knob visual)
+        const m = Math.min(1, l);
+        if (m < TOUCH_STICK_DEAD) { touch.mx = 0; touch.my = 0; touch.mag = 0; }
+        else { const s = (m - TOUCH_STICK_DEAD) / ((1 - TOUCH_STICK_DEAD) * m); touch.mx = vx * s; touch.my = vy * s; touch.mag = Math.min(1, s * m); }
+        touch.sprint = l > 0.92 && vy > 0.9;      // push the stick to the top rim → sprint
+        if (touch.sprint && state.touchAds) state.touchAds = false; // pushing into sprint leaves ADS
+        if (touchDbg.moves % 6 === 0) tlog('move', id, xy[0], xy[1]);
+        touchDbg.moves++;
+      } else if (id === touch.lookId) {
+        if (!state.paused && !suppressed) touchLook(xy[0] - touch.lx, xy[1] - touch.ly, 1);
+        touch.lx = xy[0]; touch.ly = xy[1];
+        if (touchDbg.moves % 6 === 0) tlog('move', id, xy[0], xy[1]);
+        touchDbg.moves++;
+      }
     }
   }
-  function onPointerUp(e) {
-    if (e.pointerType !== 'touch') return;
-    if (e.pointerId === touch.moveId) { touch.moveId = -1; touch.mx = 0; touch.my = 0; }
-    if (e.pointerId === touch.lookId) touch.lookId = -1;
+  function dropTouchHolds() {
+    // drop every held gameplay touch (stick, look, FIRE latch) — the ADS toggle is a mode and is only cleared on pause/hide
+    touch.moveId = -1; touch.lookId = -1; touch.mx = 0; touch.my = 0; touch.vx = 0; touch.vy = 0; touch.mag = 0; touch.sprint = false;
+    fireTouchId = -1; touchFireHeld = false; touchFireLatchT = 0; state.touchFire = false;
+  }
+  function onTouchEnd(e) {
+    if (disposed) return;
+    const cancel = e.type === 'touchcancel';
+    const ct = e.changedTouches;
+    for (let i = 0; i < ct.length; i++) {
+      const t = ct[i];
+      const id = t.identifier;
+      const xy = txy(t);
+      if (id === touch.moveId) { touch.moveId = -1; touch.mx = 0; touch.my = 0; touch.vx = 0; touch.vy = 0; touch.mag = 0; touch.sprint = false; }
+      if (id === touch.lookId) touch.lookId = -1;
+      if (id === fireTouchId) releaseFire(id);
+      if (cancel) { touchDbg.cancels++; tlog('cancel', id, xy[0], xy[1]); }
+      else { touchDbg.ends++; tlog('end', id, xy[0], xy[1]); }
+    }
+    if (cancel) {
+      // a cancelled touch sequence must never leave stick / FIRE latch / E hold stuck (whatever ids the browser reports)
+      dropTouchHolds();
+      virtualKeys.delete('KeyE');
+    }
+  }
+  // ——— touch-HUD button API (issued by ui/index.js buttons; the touch identifier is forwarded from the handlers) ———
+  function pressFire(id) {
+    if (suppressed || state.paused) return;
+    fireTouchId = id === undefined ? -2 : id;
+    touchFireHeld = true; touchFireLatchT = TOUCH_FIRE_LATCH;
+    state.touchFire = true; state.touch = true;
+  }
+  /** Drag while holding FIRE: the finger delta steers the view (tracking / recoil compensation while firing). */
+  function dragFire(id, dx, dy) {
+    if (id !== fireTouchId) return;
+    fireDragX += dx; fireDragY += dy;
+    if (!state.paused && !suppressed) touchLook(dx, dy, TOUCH_FIRE_LOOK);
+  }
+  function releaseFire(id) {
+    if (id !== undefined && id !== fireTouchId) return;
+    fireTouchId = -1; touchFireHeld = false; state.touchFire = false;
+  }
+  /** ADS button: tap-to-toggle aim (returns the new state). Second tap / weapon swap / sprint push turns it off. */
+  function toggleAds() {
+    if (suppressed || state.paused) return !!state.touchAds;
+    state.touch = true;
+    state.touchAds = !state.touchAds;
+    return state.touchAds;
+  }
+  function adsOff() { if (state.touchAds) state.touchAds = false; return false; }
+  /** Edge-triggered button tap (jump / reload / melee): mirrors a physical keydown (pending.* one-shot). */
+  function tap(code) {
+    if (suppressed || state.paused) return false;
+    state.touch = true;
+    if (code === 'Space' || code === 'jump') pending.jump = true;
+    else if (code === 'KeyR' || code === 'reload') pending.reload = true;
+    else if (code === 'KeyF' || code === 'melee') pending.melee = true;
+    else return false;
+    return true;
   }
 
   // ——— lifecycle ———
@@ -184,6 +314,7 @@ export function create(G) {
       state.hidden = true;
       if (!state.paused) { state.paused = true; state.pauseReason = 'hidden'; }
       mouse.b0 = mouse.b1 = mouse.b2 = false; mouse.dragging = false; keys.clear();
+      virtualKeys.clear(); resetTouchState();
     } else {
       state.hidden = false;
       if (state.paused && state.pauseReason === 'hidden') { state.paused = false; state.pauseReason = null; }
@@ -204,16 +335,19 @@ export function create(G) {
   }
   document.addEventListener('pointerlockchange', onLockChange);
   document.addEventListener('pointerlockerror', onLockError);
-  window.addEventListener('pointerdown', onPointerDown);
-  window.addEventListener('pointermove', onPointerMove);
-  window.addEventListener('pointerup', onPointerUp);
-  window.addEventListener('pointercancel', onPointerUp);
+  // Phase 12b: gameplay touches come from Touch Events only (non-passive start/move so preventDefault works on the canvas)
+  window.addEventListener('touchstart', onTouchStart, { passive: false });
+  window.addEventListener('touchmove', onTouchMove, { passive: false });
+  window.addEventListener('touchend', onTouchEnd, { passive: true });
+  window.addEventListener('touchcancel', onTouchEnd, { passive: true });
   document.addEventListener('visibilitychange', onVisibility);
 
   function axis(v) { return Math.abs(v) > PAD_DEAD ? (v - Math.sign(v) * PAD_DEAD) / (1 - PAD_DEAD) : 0; }
 
   function update(dt) {
     if (lockFrames > 0) lockFrames--; // settle frames: the following mouse moves apply normally
+    if (touchFireLatchT > 0) touchFireLatchT = Math.max(0, touchFireLatchT - dt);
+    if (touch.moveId >= 0 && touch.sprint && state.touchAds) state.touchAds = false; // full-push sprint leaves ADS
     if (lockPending) {
       lockTimer -= dt;
       if (lockTimer <= 0) { lockPending = false; lockFailed = true; } // no pointerlockchange → treat as unavailable
@@ -224,7 +358,7 @@ export function create(G) {
     let r = (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0);
     let sprint = k('ShiftLeft') || k('ShiftRight');
     let crouch = k('KeyC') || k('ControlLeft') || k('ControlRight');
-    let fire = mouse.b0 || k('Enter') || touch.fire || !!state.touchFire;
+    let fire = mouse.b0 || k('Enter') || touch.fire || !!state.touchFire || touchFireLatchT > 0;
     let ads = mouse.b2 || touch.ads || !!state.touchAds;
     const interact = k('KeyE');
     // ——— keyboard turn (fallback friendly): Arrows + IJKL ———
@@ -234,7 +368,7 @@ export function create(G) {
     if (k('ArrowUp') || k('KeyI')) kbPitch -= 1;
     if (k('ArrowDown') || k('KeyK')) kbPitch += 1;
     // ——— touch stick ———
-    if (touch.moveId >= 0) { r += touch.mx; f += touch.my; if (touch.my > 0.92) sprint = true; }
+    if (touch.moveId >= 0) { r += touch.mx; f += touch.my; if (touch.sprint) sprint = true; }
     // ——— gamepad ———
     let padActive = false, padJump = false, padReload = false, padMelee = false, padPause = false;
     try {
@@ -283,6 +417,8 @@ export function create(G) {
       fire = false; ads = false; r = 0; f = 0; sprint = false; jump = false; reload = false; melee = false;
       crouch = false; lx = 0; ly = 0;
       pending.jump = pending.reload = pending.melee = false;
+      // Phase 12: held touch keys (E / crouch / stick / FIRE latch / ADS toggle) never survive a pause / FSM screen
+      virtualKeys.clear(); resetTouchState();
     }
     state.interact = !state.paused && !suppressed && interact;
 
@@ -314,10 +450,10 @@ export function create(G) {
     }
     document.removeEventListener('pointerlockchange', onLockChange);
     document.removeEventListener('pointerlockerror', onLockError);
-    window.removeEventListener('pointerdown', onPointerDown);
-    window.removeEventListener('pointermove', onPointerMove);
-    window.removeEventListener('pointerup', onPointerUp);
-    window.removeEventListener('pointercancel', onPointerUp);
+    window.removeEventListener('touchstart', onTouchStart);
+    window.removeEventListener('touchmove', onTouchMove);
+    window.removeEventListener('touchend', onTouchEnd);
+    window.removeEventListener('touchcancel', onTouchEnd);
     document.removeEventListener('visibilitychange', onVisibility);
   }
 
@@ -331,19 +467,21 @@ export function create(G) {
     togglePause(reason) { setPause(!state.paused, reason || 'manual'); },
     setPaused(p, reason) { setPause(!!p, reason || 'manual'); },
     /** FSM-owned screens (title / intro / dead / debrief): zero gameplay inputs without opening the pause menu */
-    setSuppressed(on) { suppressed = !!on; if (on) { mouse.b0 = mouse.b1 = mouse.b2 = false; mouse.dragging = false; mouse.dragBtn = -1; pending.jump = pending.reload = pending.melee = false; pending.lookX = 0; pending.lookY = 0; virtualKeys.clear(); touch.fire = false; touch.ads = false; state.touchFire = false; state.touchAds = false; } },
+    setSuppressed(on) { suppressed = !!on; if (on) { resetTouchState(); mouse.b0 = mouse.b1 = mouse.b2 = false; mouse.dragging = false; mouse.dragBtn = -1; pending.jump = pending.reload = pending.melee = false; pending.lookX = 0; pending.lookY = 0; virtualKeys.clear(); touch.fire = false; touch.ads = false; state.touchFire = false; state.touchAds = false; } },
     isSuppressed() { return suppressed; },
     setSensitivity(mult) { sensMult = Math.max(0.3, Math.min(2.5, Number(mult) || 1)); return sensMult; },
     getSensitivity() { return sensMult; },
     /** virtual key hold (touch buttons / UI): mirrors a held physical key */
     setVirtual(code, on) { if (on) virtualKeys.add(code); else virtualKeys.delete(code); },
+    // Phase 12 touch-HUD API
+    pressFire, dragFire, releaseFire, toggleAds, adsOff, tap, touchLook, resetTouchState,
     requestLock,
     /** drop every held input (held keys, mouse buttons, drags, virtual keys) — used by restart */
     clear() {
       keys.clear(); virtualKeys.clear();
       mouse.b0 = mouse.b1 = mouse.b2 = false; mouse.dragging = false; mouse.dragBtn = -1;
       pending.lookX = 0; pending.lookY = 0; pending.jump = false; pending.reload = false; pending.melee = false;
-      touch.moveId = -1; touch.lookId = -1; touch.mx = 0; touch.my = 0; touch.fire = false; touch.ads = false; state.touchFire = false; state.touchAds = false;
+      resetTouchState();
     },
     getDebug() {
       return {
@@ -351,6 +489,8 @@ export function create(G) {
         paused: state.paused, pauseReason: state.pauseReason, source: state.source, suppressed, sensMult: +sensMult.toFixed(2),
         lockFrames, lockSpikes, lockDiscarded,
         keys: [...keys], virtualKeys: [...virtualKeys], mouse: { b0: mouse.b0, b2: mouse.b2, dragging: mouse.dragging },
+        touchLookSens: TOUCH_LOOK_SENS, touchAdsSlow: TOUCH_ADS_SLOW, touchZoneSplit: TOUCH_ZONE_SPLIT, touchFireLatch: TOUCH_FIRE_LATCH,
+        touch: { moveId: touch.moveId, lookId: touch.lookId, ox: +touch.ox.toFixed(1), oy: +touch.oy.toFixed(1), vx: +touch.vx.toFixed(3), vy: +touch.vy.toFixed(3), mx: +touch.mx.toFixed(3), my: +touch.my.toFixed(3), mag: +touch.mag.toFixed(3), sprint: !!touch.sprint, radius: touch.radius, fireHeld: touchFireHeld, fireId: fireTouchId, latch: +touchFireLatchT.toFixed(3), ads: !!state.touchAds, fireDragX, fireDragY, src: 'touch-events', starts: touchDbg.starts, moves: touchDbg.moves, ends: touchDbg.ends, cancels: touchDbg.cancels, log: touchDbg.log.slice(-8) },
       };
     },
   };

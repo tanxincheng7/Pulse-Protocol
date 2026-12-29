@@ -335,13 +335,23 @@ export function create(G) {
   }
   function unlock() {
     if (!ctx || unlocked) return;
-    try { if (ctx.state === 'suspended' && ctx.resume) { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } } catch (err) { /* noop */ }
-    unlocked = true;
+    try {
+      if (ctx.state === 'suspended' && ctx.resume) {
+        const p = ctx.resume();
+        // Phase 12 (iOS Safari): only latch once the context actually leaves the suspended state — a rejected or
+        // still-suspended attempt is retried by the next gesture (touchend / click / pointerdown / keydown).
+        if (p && typeof p.then === 'function') p.then(() => { if (ctx.state === 'running') unlocked = true; }).catch(() => {});
+        else if (ctx.state === 'running') unlocked = true;
+      } else if (ctx.state === 'running') unlocked = true;
+    } catch (err) { /* noop */ }
   }
   if (ctx) {
     window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('pointerup', unlock, { passive: true });
     window.addEventListener('keydown', unlock, { passive: true });
     window.addEventListener('touchstart', unlock, { passive: true });
+    window.addEventListener('touchend', unlock, { passive: true });   // Phase 12: iOS Safari unlocks reliably on gesture end
+    window.addEventListener('click', unlock, { passive: true });
     document.addEventListener('visibilitychange', duckForVisibility);
   }
 

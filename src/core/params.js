@@ -41,10 +41,17 @@ export function parseParams(location) {
   let benchDur = num('benchdur');
   benchDur = Number.isFinite(benchDur) && benchDur >= 1 && benchDur <= 300 ? benchDur : null;
 
+  // Phase 12: ?touch=1 forces the mobile touch UI / controls (even on a desktop mouse), ?touch=0 disables them.
+  // Omitted → auto-detect via coarse pointer / mobile UA (see quality.js resolveTouchMode).
+  const touchRaw = params.touch;
+  const touch = touchRaw === undefined ? null : TRUEISH(touchRaw);
+
   const flags = {
     shot,                                    // deterministic capture mode (also true for bench)
     bench,                                   // #bench / ?bench=1 flythrough
     show,                                    // ?show=<mod> | null
+    touch,                                   // true = force touch UI, false = force off, null = auto
+    touchDbg: flag('tdbg'),                 // ?tdbg=1: on-screen touch-event / coordinate readout (real-device diagnostics)
     autostart: flag('autostart') || shot,    // skip title
     noaudio: flag('noaudio') || bench,       // mount audio stub
     noweapon: flag('noweapon'),              // hide viewmodel

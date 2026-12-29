@@ -644,7 +644,7 @@ export function create(G) {
   const PLANAR_CADENCE = { ultra: 1, high: 1, medium: 2, low: 1, test: 1 };
 
   function resizePlanar() {
-    const planar = (G.quality.planar || 0);
+    const planar = (G.gpu && G.gpu.halfFloatRT === false) ? 0 : (G.quality.planar || 0);
     if (!planar) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(64, Math.round(window.innerWidth * dpr * planar));
@@ -658,7 +658,7 @@ export function create(G) {
   window.addEventListener('resize', resizePlanar);
 
   function renderReflection() {
-    const planar = G.quality.planar || 0;
+    const planar = (G.gpu && G.gpu.halfFloatRT === false) ? 0 : (G.quality.planar || 0);
     if (!planar) { reflActive = false; uniforms.uReflOn.value = 0; return; }
     const frame = G.time.frame;
     const cad = G.flags.shot ? 1 : (PLANAR_CADENCE[G.quality.name] || 1);

@@ -5,7 +5,7 @@ import { createEventBus } from './events.js';
 import { mulberry32, hashString } from './prng.js';
 import * as TABLES from './tables/index.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 export const PHASE = 1;
 
 export function resolveSeed(flags) {

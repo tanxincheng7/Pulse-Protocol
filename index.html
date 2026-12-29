@@ -2,20 +2,28 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <!-- Phase 12: mobile-adaptive viewport — cover notch safe areas, no pinch/double-tap zoom, resize content when the keyboard/URL bar changes -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#05080b" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PulseProtocol" />
   <!-- Empty data URI: suppresses the browser's automatic /favicon.ico request (zero payload, not an asset). -->
   <link rel="icon" href="data:," />
   <title>PulseProtocol · 脉冲协议</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #05080b; overflow: hidden; color: #cfe4ff; }
+    html, body { margin: 0; height: 100%; background: #05080b; overflow: hidden; color: #cfe4ff;
+      touch-action: none; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
     body { font-family: ui-monospace, "Cascadia Mono", Consolas, "Microsoft YaHei", monospace; }
     [hidden] { display: none !important; }
-    #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; background: #05080b; }
+    /* Desktop keeps the original 100vw × 100vh canvas; touch layouts pin exact visual-viewport pixels from JS. */
+    #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; background: #05080b; touch-action: none; }
 
     /* Boot progress overlay (hidden the moment window.__ready flips on frame 2) */
     #boot { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
-            background: radial-gradient(ellipse at center, #0b1620 0%, #05080b 72%); }
+            background: radial-gradient(ellipse at center, #0b1620 0%, #05080b 72%); touch-action: none; }
     #boot.hidden { display: none; }
     #boot .inner { width: min(440px, 82vw); text-align: center; }
     #boot .title { font-size: 22px; letter-spacing: 0.42em; color: #35e0ff; margin-bottom: 6px; text-indent: 0.42em; }
